@@ -14170,7 +14170,7 @@
   "readListOffline": "离线 · 上次结果",
   "readListFailed": "未更新 · 上次结果",
   "remoteDshMode": "实例管理",
-  "remoteManaged": "托管启动",
+  "remoteManaged": "托管复用",
   "remoteAttachOnly": "只连接",
   "remoteManagedHelp": "自动启动或复用托管 DSH；若已有实例无法复用，不会自动替换。",
   "remoteAttachOnlyHelp": "仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。",
@@ -14190,7 +14190,7 @@
   "remoteAutoConnectOnStartupHint": "关闭后从本机开始",
   "remoteStepConnect": "连接服务器",
   "remoteStepVerifyHostKey": "验证主机指纹",
-  "remoteStepStartDsh": "启动 DSH",
+  "remoteStepStartDsh": "查找 DSH",
   "remoteStepTunnel": "建立隧道",
   "remoteConnecting": "正在连接",
   "remoteConnected": "已连接",
@@ -14278,6 +14278,15 @@
   "remoteErrDshTunnel": "没能通过隧道连接 DSH",
   "remoteErrDshSignInExpired": "远端 DSH 登录已失效",
   "remoteErrDshStopped": "远端 DSH 已停止运行",
+  "remoteErrDshNotRunning": "电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 {port}），再回来连接",
+  "@remoteErrDshNotRunning": {
+    "description": "Nothing is listening as dsh web on the computer; dsh-Go never starts one.",
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "remoteErrSshDisconnected": "SSH 连接已断开",
   "remoteErrSshUnresponsive": "SSH 连接没有响应",
   "remoteRetryCount": "已重试 {count} 次",
