@@ -567,7 +567,6 @@ class SshHostLink implements HostLink {
       return Future.error(StateError('attach-only cannot restart DSH'));
     }
     if (_opening != null || _recovery != null) return Future.error(StateError('link is busy'));
-    _forceRestart = true;
     _needsRelogin = true;
     _teardownTransport();
     _emit(HostLinkStatus.idle);
