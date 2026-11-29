@@ -44,13 +44,13 @@ final callBackdropPickerProvider = Provider<Future<String?> Function()>(
     if (picked == null) return null;
     final folder = Directory('${(await getApplicationSupportDirectory()).path}/call');
     await folder.create(recursive: true);
+    final dot = picked.name.lastIndexOf('.');
+    final raw = dot < 0 ? '' : picked.name.substring(dot + 1).toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+    final ext = raw.isEmpty ? 'jpg' : raw;
+    // A new name each time: the image cache never shows the old one.
+    final file = File('${folder.path}/backdrop-${DateTime.now().millisecondsSinceEpoch}.$ext');
     try {
       if (picked.size > _maxBytes) throw const FileSystemException('too large');
-      final dot = picked.name.lastIndexOf('.');
-      final raw = dot < 0 ? '' : picked.name.substring(dot + 1).toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
-      final ext = raw.isEmpty ? 'jpg' : raw;
-      // A new name each time: the image cache never shows the old one.
-      final file = File('${folder.path}/backdrop-${DateTime.now().millisecondsSinceEpoch}.$ext');
       await picked.file.copy(file.path);
     } finally {
       try {
