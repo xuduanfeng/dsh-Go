@@ -20,6 +20,13 @@
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><img alt="QQ group 1132118290" src="https://img.shields.io/badge/QQ%20group-1132118290-4B67B4?style=flat-square&logo=tencentqq&logoColor=white&labelColor=2B3245"></a>
 </p>
 
+> **Community fork with a HarmonyOS port.**
+> Upstream: [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go). This fork adds HarmonyOS / OpenHarmony support (API 26+, oh-flutter 3.47.9-ohos); the Android build stays available.
+> - **Download**: [Releases](https://github.com/xuduanfeng/dsh-Go/releases) — the HAP is **unsigned**; sign it yourself (see the "Signing" section in [app/ohos/README.md](app/ohos/README.md))
+> - **Build**: [app/ohos/README.md](app/ohos/README.md)
+> - **Diff from upstream**: [compare](https://github.com/ccch1mneyyy/dsh-Go/compare/main...xuduanfeng:dsh-Go:main)
+> - **Unofficial build**: not affiliated with the upstream team; AGPL-3.0, full source in this repo.
+
 <p align="center">
   <a href="https://trendshift.io/repositories/319451"><img src="https://trendshift.io/api/badge/trendshift/repositories/319451/daily" alt="DSH Go: #1 on Trendshift's all-language daily ranking (2026-10-30)" width="250" height="55"></a><br>
   <sub>#1 on Trendshift's all-language daily ranking · 2026-10-30</sub>
@@ -194,6 +201,16 @@ A remote-only setup does not need a local runtime on the phone. Phone control wo
 
 The local engine uses compatible PRoot startup by default. Direct startup is off by default in Developer options; see [Troubleshooting](docs/guide/en/11-faq.md) for compatibility and fallback behavior. The current Android build targets APK sideloading, not Google Play distribution.
 
+### HarmonyOS / OpenHarmony
+
+This fork also ships a HarmonyOS build, minimum API 26 (HarmonyOS 7.0.0+).
+
+1. Download the HAP from [Releases](https://github.com/xuduanfeng/dsh-Go/releases). It is **unsigned** and will be rejected if installed directly.
+2. Sign it yourself: create a debug certificate and profile in AGC (`hdc shell bm get -u` gives the 64-hex UDID), then use the SDK's `hap-sign-tool.jar`. Full commands in the "Signing" section of [app/ohos/README.md](app/ohos/README.md).
+3. `hdc install signed.hap`, or tap the signed HAP in the file manager.
+
+Developer-tested build, not on any app store; restricted permissions (clipboard, background keep-alive) are only enabled in debug-signed packages.
+
 ## Data and permissions
 
 Model requests go to the provider you configure. During phone-control tasks, relevant screen text may be sent to the model, and vision-capable models may receive screenshots. Read the app's permission disclosure before enabling the feature.
@@ -254,6 +271,8 @@ Yes. The code is in this repository under [AGPL-3.0](LICENSE); `sdk/` and `examp
 
 ## Build from source
 
+> The HarmonyOS build does not use the Linux x86_64 flow above: build with oh-flutter 3.47.9-ohos + `tooling/ohos/build-hap.sh`; the Dart AOT snapshot must come from macOS CI. See [app/ohos/README.md](app/ohos/README.md).
+
 The following workflow targets **Linux x86_64**. The toolchain script currently defaults to JDK 17, Flutter 3.47.7 and the Android SDK/NDK. The app requires Dart `^3.13.5`. Prepare Bash, Git, curl, tar, unzip, xz, Python 3, zstd (for unpacking zstd-compressed deb archives when Python does not provide `compression.zstd`), file and standard GNU utilities. Resolving Ubuntu package locks again also requires gpgv.
 
 Start with the complete source tree and project assets. Fonts, images and other files declared in `app/pubspec.yaml` are build inputs. The following script generates the runtime bundle.
@@ -304,6 +323,10 @@ DSH_BETA_TOKEN_FILE= bash tooling/build-apk.sh --dry-run -f all
 | `docs/assets/` | Showcase images, pet animations and community QR codes used on this page |
 | `tooling/` | Toolchain, Android APK/iOS development build, and diagnostic scripts |
 | `services/`, `site/`, `infra/` | Companion sharing service, website and deployment materials |
+| `app/ohos/` | HarmonyOS ArkTS shell and oh-flutter project |
+| `runtime/ohos/` | HarmonyOS runtime, native libraries and packaging scripts |
+| `tooling/ohos/` | HarmonyOS build, signing and audit scripts |
+| `docs/guide/harmony/` | HarmonyOS usage differences |
 
 ## Contribute
 
@@ -353,6 +376,17 @@ This project is licensed under [AGPL-3.0](LICENSE). `sdk/` and `examples/` remai
 Code derived from Phase is used under the MIT License with the author's permission. DeepSeek Harness, PiPilot, DS Bot, DSH Remote and other third-party components and assets retain their own licenses and attribution. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for sources and terms.
 
 The DSH Go name, logo and mascots (Deepy and Whale girl) are not covered by the AGPL; see [ASSETS.md](ASSETS.md) for their terms.
+
+## Tested on
+
+| Item | Environment |
+| --- | --- |
+| Device | HUAWEI HBP-AL00 (primary test device); HUAWEI HBN-AL00 (side-loaded since 2026-11-06) |
+| OS | HarmonyOS 7.0.0.111 (OpenHarmony 7.0.0.111), API 26 |
+| App | dsh-Go 1.4.1 (versionCode 11, verified on device 2026-11-29) |
+| Build | oh-flutter 3.47.9-ohos, AOT produced by macOS CI |
+
+Developer-tested, not officially certified. Other devices/OS versions may work but were not verified one by one.
 
 <sub>Remote connections follow the [ds-harness-remote](https://github.com/liguobao/ds-harness-remote) (MIT) protocol; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for sources and terms.</sub>
 
