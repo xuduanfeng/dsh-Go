@@ -135,3 +135,15 @@ JAVA_HOME=/path/to/jdk tooling/ohos/check-arkts.sh --sdk /path/to/ohos-sdk/linux
 - 用的是 OpenHarmony 分支，公开 SDK 只有这个。HMS 才有的 API 靠 `--hms-stubs` 的非官方声明编过调用方；设备上用的是系统自带的真 HMS，每项能力以真机结果为准，真 HMS SDK 没在这里编过。
 - 不带 `--full` 的 HAP 不能运行：没有原生库，没有 Dart 产物。
 - 工具不查的东西：权限名、分层图标的键名和图片内容；`entry` 下与 `AppScope` 同名的资源会被遮蔽，改坏了也不报。依赖里的部分类型错误会被降成警告。
+
+## 配套插件（可选，非官方）
+
+以下插件由同一作者维护，独立仓、MIT 许可，不在本移植仓的 AGPL 范围内：
+
+| 插件 | 用途 | 安装 |
+|---|---|---|
+| `dsh-go-usage-hud` | 状态条、用量与费用面板、每轮费用脚注 | 插件管理器搜索 `dsh-go-usage-hud`，或 `plugin_manager install_bundle dsh-go-usage-hud@latest --registry=https://registry.npmjs.org/` |
+| `dshgo-session-admin` | 列出 / 永久删除本机会话（需引擎 `dshGoDeletionVersion = 2`，本仓 1.4.x 已含） | 同上，包名 `dshgo-session-admin` |
+| `dshgo-transcript-import` | 把已有聊天记录导入成新的 DSH 会话（任意 DSH 宿主可用） | 桌面/网页：`dsh plugin --profile web add dshgo-transcript-import`；dsh-Go：插件管理器 |
+
+三个包都已在 npm 发布。dsh-go-market 的市场收录 PR（#229/#230/#231）还在等维护者合并，合并前按上表命令行安装，合并后可直接在「适配 DSH Go」分区搜索。
