@@ -206,6 +206,8 @@ def main():
     mode.add_argument('--verify-installed', type=Path, help='OHOS project after its native build')
     mode.add_argument('--list-packages', action='store_true', help='configured package names for build integration')
     parser.add_argument('--package', help='manifest package name, with --input')
+    parser.add_argument('--only', action='append', metavar='NAME',
+                        help='restrict a package-config mode to these configured packages')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--overrides', type=Path)
     parser.add_argument('--after-build', action='store_true', help='allow only declared generated paths after a build')
@@ -216,6 +218,13 @@ def main():
     if args.list_packages:
         print(' '.join(entries))
         return
+    if args.only:
+        if not (args.package_config or args.verify_package_config or args.verify_installed):
+            parser.error('--only requires a package-config or installed mode')
+        unknown = [name for name in args.only if name not in entries]
+        if unknown:
+            parser.error('--only names an unconfigured package: ' + ', '.join(unknown))
+        entries = {name: entries[name] for name in args.only}
     if args.verify_installed:
         print(json.dumps(verify_installed(args.verify_installed, entries), indent=2))
         return

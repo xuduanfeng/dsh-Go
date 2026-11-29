@@ -1,0 +1,58 @@
+diff --git a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -1474,6 +1474,41 @@
+ 	assertImagesFit(messages, versions, connection, "base64");
+ 	return { messages, versions };
+ }
++/** Provider hard limit: neither side of one request image may exceed 8192 px. */
++const PROVIDER_IMAGE_MAX_SIDE = 8192;
++/** Model-facing replacement for one image the provider refuses, naming the remedy. */
++function providerOversizedImageText(ref, version) {
++	const name = typeof ref.name === "string" && ref.name !== "" ? ref.name : "image";
++	return `[Image omitted: "${name}" is ${version.width}x${version.height} px, and one side exceeds the ${PROVIDER_IMAGE_MAX_SIDE} px provider limit. Split the long screenshot into segments (about 80 px overlap) or downscale it below ${PROVIDER_IMAGE_MAX_SIDE} px per side, then send it again.]`;
++}
++/** Replace images above the provider cap with explanatory text.
++* The attachment stays durable and every later turn reaches this same point, so
++* an oversized image recorded once cannot fail the whole request on each replay.
++* @param messages - history projected for this request.
++* @param versions - prepared request versions keyed by attachment id.
++* @returns the history with oversized image occurrences replaced by text.
++*/
++function withinProviderImageSide(messages, versions) {
++	let replaced = 0;
++	const retained = messages.map((message) => {
++		if (!Array.isArray(message.content) || !message.content.some((block) => block.type === "image")) return message;
++		return {
++			...message,
++			content: message.content.map((block) => {
++				if (block.type !== "image") return block;
++				const version = versions.get(block.attachment.attachmentId);
++				if (version === void 0 || typeof version.width !== "number" || typeof version.height !== "number") return block;
++				if (version.width <= PROVIDER_IMAGE_MAX_SIDE && version.height <= PROVIDER_IMAGE_MAX_SIDE) return block;
++				replaced += 1;
++				return {
++					type: "text",
++					text: providerOversizedImageText(block.attachment, version)
++				};
++			})
++		};
++	});
++	return replaced === 0 ? messages : retained;
++}
+ async function prepareImages(history, connection, modelId, attachments, access, signal) {
+ 	const versions = /* @__PURE__ */ new Map();
+ 	const messages = projectOffloadedImages(history, (ref) => offloadedImageText(ref, access(ref)));
+@@ -1485,9 +1520,10 @@
+ 	if (model?.inputModalities?.includes("image") !== true || attachments === void 0) throw new LlmError("DeepSeek Messages image input requires a vision model and attachment service", "UNSUPPORTED_CONTENT");
+ 	if (messages.some((message) => message.role !== "user" && message.role !== "tool" && contentHasImage(message.content))) throw new LlmError("DeepSeek Messages supports images only in user messages and tool results", "UNSUPPORTED_CONTENT");
+ 	for (const message of messages) for (const ref of imageRefs(message.content)) if (!versions.has(ref.attachmentId)) versions.set(ref.attachmentId, await attachments.readImageRequest(ref, resolveRequestImageTarget(model, ref), signal));
+-	assertImagesFit(messages, versions, connection, "raw");
++	const retained = withinProviderImageSide(messages, versions);
++	assertImagesFit(retained, versions, connection, "raw");
+ 	return {
+-		messages,
++		messages: retained,
+ 		versions
+ 	};
+ }

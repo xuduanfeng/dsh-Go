@@ -30,6 +30,32 @@
         "ohos/.hvigor",
         "ohos/oh-package-lock.json5"
       ]
+    },
+    "image_picker_ohos": {
+      "upstream": {
+        "url": "https://atomgit.com/oh-flutter/flutter_packages.git",
+        "ref": "image_picker-v1.2.1-ohos-1.0.1",
+        "commit": "1a027ce4c1739b26356fe30556c027bfad47aa94",
+        "subdir": "packages/image_picker/image_picker_ohos"
+      },
+      "inputTreeSha256": "de15e88bc1ba73112dca7e70109317de456f6c3600656832da764db818ee61da",
+      "outputTreeSha256": "d5ff9a96be3fd8f37a0670031bfdf47148531ae4d2327473ebb193ff15dba512",
+      "patch": "image-picker-fixes.patch",
+      "patchSha256": "8e8c05595a073ffe2e6d225353d4bd5faea6e33994cf2eb02f5c2ca53c68b491",
+      "targets": {
+        "ohos/src/main/ets/image_picker/ImageResizer.ets": {
+          "beforeSha256": "5b2c122c727666b914735a027d2090d98907e2b787873a990210a1d648912fff",
+          "afterSha256": "59b2b907fc0cb2cedc3f9f773fb2509e13358e009c8d205ae25d79dce2189286"
+        }
+      },
+      "nativeSubdir": "ohos",
+      "nativePackage": "image_picker_ohos",
+      "buildOutputs": [
+        "ohos/build",
+        "ohos/oh_modules",
+        "ohos/.hvigor",
+        "ohos/oh-package-lock.json5"
+      ]
     }
   }
 }

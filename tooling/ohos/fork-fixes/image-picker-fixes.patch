@@ -1,0 +1,71 @@
+diff --git a/ohos/src/main/ets/image_picker/ImageResizer.ets b/ohos/src/main/ets/image_picker/ImageResizer.ets
+index 4479c4f..fb4aeca 100644
+--- a/ohos/src/main/ets/image_picker/ImageResizer.ets
++++ b/ohos/src/main/ets/image_picker/ImageResizer.ets
+@@ -46,7 +46,7 @@ export default class ImageResizer {
+ 
+       let targetSize: image.Size = this.calculateTargetSize(imageInfo.size.width, imageInfo.size.height, maxWidth,
+         maxHeight);
+-      Log.d(TAG, "Start scale image, origin w:" + imageInfo.size.width + " origin h:" + imageInfo.size.width +
++      Log.d(TAG, "Start scale image, origin w:" + imageInfo.size.width + " origin h:" + imageInfo.size.height +
+         " target w:" + targetSize.width + " target h:" + targetSize.height);
+ 
+       let parts: string[] = imagePath.split('/', -1);
+@@ -80,40 +80,25 @@ export default class ImageResizer {
+ 
+   private calculateTargetSize(originalWidth: number, originalHeight: number, maxWidth: number,
+                               maxHeight: number): image.Size {
+-    let hasMaxWidth: boolean = maxWidth != null;
+-    let hasMaxHeight: boolean = maxHeight != null;
+-
+-    let width: number = hasMaxWidth ? Math.min(originalWidth, maxWidth) : originalWidth;
+-    let height: number = hasMaxHeight ? Math.min(originalHeight, maxHeight) : originalHeight;
+-
+-    let shouldDownscaleWidth: boolean = hasMaxWidth && maxWidth < originalWidth;
+-    let shouldDownscaleHeight: boolean = hasMaxHeight && maxHeight < originalHeight;
+-    let shouldDownscale: boolean = shouldDownscaleWidth || shouldDownscaleHeight;
+-
+-    if (shouldDownscale) {
+-      let realDownscaledWidth: number = (height / originalHeight) * originalWidth;
+-      let realDownscaledHeight: number = (width / originalWidth) * originalHeight;
+-
+-      if (width < height) {
+-        if (!hasMaxWidth) {
+-          width = realDownscaledWidth;
+-        } else {
+-          height = realDownscaledHeight;
+-        }
+-      } else if (height < width) {
+-        if (!hasMaxHeight) {
+-          height = realDownscaledHeight;
+-        } else {
+-          width = realDownscaledWidth;
+-        }
+-      } else {
+-        if (originalWidth < originalHeight) {
+-          width = realDownscaledWidth;
+-        } else if (originalHeight < originalWidth) {
+-          height = realDownscaledHeight;
+-        }
++    // One ratio for both sides. A 1260x8208 screenshot fitted into a 2560 box
++    // must lose height: the previous per-axis Math.min() left the height at 8208
++    // because the width already matched maxWidth, so nothing was downscaled.
++    let scale: number = 1;
++    if (originalWidth > 0 && maxWidth != null && maxWidth > 0) {
++      let widthScale: number = maxWidth / originalWidth;
++      if (widthScale < scale) {
++        scale = widthScale;
+       }
+     }
++    if (originalHeight > 0 && maxHeight != null && maxHeight > 0) {
++      let heightScale: number = maxHeight / originalHeight;
++      if (heightScale < scale) {
++        scale = heightScale;
++      }
++    }
++
++    let width: number = originalWidth > 0 ? Math.max(1, Math.round(originalWidth * scale)) : originalWidth;
++    let height: number = originalHeight > 0 ? Math.max(1, Math.round(originalHeight * scale)) : originalHeight;
+ 
+     return {
+       width, height
