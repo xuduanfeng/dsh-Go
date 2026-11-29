@@ -40548,6 +40548,12 @@ abstract class L10n {
   /// **'图片「{name}」超过 20 MB'**
   String stateAttachmentImageLimit(String name);
 
+  /// No description provided for @stateAttachmentImageTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片「{name}」是 {width}×{height} 像素，单边超过模型上限 {limit} 像素；请切成多段分别发送（相邻段约 80 像素重叠），或先缩到 {limit} 像素以内。'**
+  String stateAttachmentImageTooLarge(String name, int width, int height, int limit);
+
   /// No description provided for @stateAttachmentFileLimit.
   ///
   /// In zh, this message translates to:

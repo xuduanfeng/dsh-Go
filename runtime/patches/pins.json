@@ -1076,6 +1076,14 @@
         }
       }
     },
+    "provider-image-side-limit.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
+          "after": "469d0fae26eceaf9d24f62cc42e72113674f2bdaba52a8ae2ca092100f1c45f2",
+          "before": "4bb17cac3768f19be0f9ea303cfdfb0ce78424003a12ab5a3179ee41b4aa0feb"
+        }
+      }
+    },
     "read-window-source-retention.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js": {
@@ -3206,7 +3214,8 @@
       "ohos-skill-root-events.diff",
       "ohos-piai-empty-models.diff",
       "projection-current-state.diff",
-      "brotli-packed-dictionary.diff"
+      "brotli-packed-dictionary.diff",
+      "provider-image-side-limit.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3474,7 +3483,8 @@
       "ohos-mcp-start-close.diff",
       "ohos-jobs-active.diff",
       "ohos-piai-text-preabort.diff",
-      "ohos-inspector-unavailable.diff"
+      "ohos-inspector-unavailable.diff",
+      "provider-image-side-limit.diff"
     ]
   }
 }

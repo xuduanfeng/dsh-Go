@@ -23241,6 +23241,11 @@ class L10nEn extends L10n {
   }
 
   @override
+  String stateAttachmentImageTooLarge(String name, int width, int height, int limit) {
+    return 'Image “$name” is $width×$height px; one side exceeds the $limit px model limit. Split it into segments (about 80 px overlap) and send them separately, or downscale it below $limit px per side.';
+  }
+
+  @override
   String stateAttachmentFileLimit(String name) {
     return 'File “$name” exceeds 200 MB';
   }

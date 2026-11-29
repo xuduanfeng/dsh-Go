@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import '../l10n/l10n.dart';
 import 'attachment_files_ohos.dart';
 import 'connection_state.dart';
+import 'image_probe.dart';
 
 /// Something picked in the composer and not sent yet.
 ///
@@ -39,6 +40,11 @@ class DraftAttachment {
 
   bool get isImage => mediaType != null;
   int get size => bytes.length;
+
+  /// Pixel size read from the container header on first use; null for files and
+  /// for containers the probe does not recognise. Header-only, so a long
+  /// screenshot costs no decode here.
+  late final ImageSize? imageSize = isImage ? probeImageSize(bytes) : null;
 }
 
 /// Valid file picks plus the first rejected item, so an unreadable or oversized
@@ -101,10 +107,21 @@ String formatBytes(int bytes) {
 /// Why [a] can't be attached, or null when it can.
 String? attachmentProblem(DraftAttachment a) {
   if (a.size == 0) return appL10n.stateAttachmentEmpty(a.name);
-  if (a.isImage && a.size > maxImageBytes) {
-    return appL10n.stateAttachmentImageLimit(a.name);
-  }
-  if (!a.isImage && a.size > maxFileBytes) {
+  if (a.isImage) {
+    if (a.size > maxImageBytes) return appL10n.stateAttachmentImageLimit(a.name);
+    // The provider rejects one side above 8192 px, and once the image is in the
+    // history every replay would fail. Refuse it here, where a toast can name
+    // the real size and the fix, instead of letting the send 400.
+    final size = a.imageSize;
+    if (size != null && size.longestSide > maxProviderImageSide) {
+      return appL10n.stateAttachmentImageTooLarge(
+        a.name,
+        size.width,
+        size.height,
+        maxProviderImageSide,
+      );
+    }
+  } else if (a.size > maxFileBytes) {
     return appL10n.stateAttachmentFileLimit(a.name);
   }
   return null;
