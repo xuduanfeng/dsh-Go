@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'connection_state.dart';
+import 'host_read_state.dart';
 import 'hosts_state.dart';
 import 'notify_state.dart' show viewedChatProvider;
 import 'sessions_state.dart';
@@ -299,10 +300,19 @@ final drawerSeenProvider = NotifierProvider<DrawerSeenController, DrawerSeen>(Dr
 /// Conversations that moved on since they were last seen: idle (a running
 /// one shows its own dot) and not the one open now.
 final unreadSessionIdsProvider = Provider<Set<String>>((ref) {
-  final seen = ref.watch(drawerSeenProvider);
-  if (!seen.loaded || seen.baseline == null) return const {};
   final sessions = ref.watch(sessionsProvider).value ?? const [];
   final current = ref.watch(currentSessionProvider);
+  // A Host that keeps read state wins: its turn counters are the same on
+  // every device. The local drawer memory below is only the fallback.
+  final hostRead = ref.watch(hostReadProvider(ref.watch(activeHostProvider)));
+  if (hostRead.usable) {
+    return {
+      for (final s in sessions)
+        if (!s.running && s.sessionId != current && (hostRead.recordOf(s.sessionId)?.unread ?? false)) s.sessionId,
+    };
+  }
+  final seen = ref.watch(drawerSeenProvider);
+  if (!seen.loaded || seen.baseline == null) return const {};
   return {
     for (final s in sessions)
       if (!s.running && s.sessionId != current && s.updatedAt.millisecondsSinceEpoch > seen.seenOf(s.sessionId))
