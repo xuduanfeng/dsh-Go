@@ -125,31 +125,34 @@ class ForkContract(unittest.TestCase):
         original = 'dependency_overrides:\n  unrelated:\n    path: ../unchanged\n'
         overrides.write_text(original)
         output = app / 'ohos/.vendor/forks'
-        self.cli('--package-config', config, '--output', output, '--overrides', overrides)
+        self.cli('--package-config', config, '--output', output, '--overrides', overrides,
+                 '--only', 'webview_flutter_ohos')
         self.assertTrue(overrides.read_text().startswith(original))
         self.assertIn('path: "ohos/.vendor/forks/webview_flutter_ohos/package"', overrides.read_text())
-        self.cli('--verify-package-config', config, '--output', output, ok=False,
-                 contains='pub did not select the prepared package')
+        self.cli('--verify-package-config', config, '--output', output, '--only', 'webview_flutter_ohos',
+                 ok=False, contains='pub did not select the prepared package')
         selected = output / 'webview_flutter_ohos/package'
         config.write_text(json.dumps({'packages': [{'name': 'webview_flutter_ohos',
                                                     'rootUri': '../ohos/.vendor/forks/webview_flutter_ohos/package'}]}))
-        self.cli('--verify-package-config', config, '--output', output)
+        self.cli('--verify-package-config', config, '--output', output, '--only', 'webview_flutter_ohos')
         (selected / 'lib/webview_flutter_ohos.dart').write_text('changed')
-        self.cli('--verify-package-config', config, '--output', output, ok=False,
-                 contains='resolved package SHA256 mismatch')
+        self.cli('--verify-package-config', config, '--output', output, '--only', 'webview_flutter_ohos',
+                 ok=False, contains='resolved package SHA256 mismatch')
 
     def test_installed_native_targets_must_match(self):
         output, _ = self.prepare()
         project = self.root / 'ohos'
         native = project / 'entry/oh_modules/webview_flutter_ohos'
         native.parent.mkdir(parents=True)
-        self.cli('--verify-installed', project, ok=False, contains='native plugin was not installed')
+        self.cli('--verify-installed', project, '--only', 'webview_flutter_ohos', ok=False,
+                 contains='native plugin was not installed')
         shutil.copytree(output / 'package/ohos', native)
-        self.cli('--verify-installed', project)
+        self.cli('--verify-installed', project, '--only', 'webview_flutter_ohos')
         target = next(iter(ENTRY['targets']))
         relative = Path(target).relative_to('ohos')
         (native / relative).write_bytes((SOURCE / target).read_bytes())
-        self.cli('--verify-installed', project, ok=False, contains='installed native target SHA256 mismatch')
+        self.cli('--verify-installed', project, '--only', 'webview_flutter_ohos', ok=False,
+                 contains='installed native target SHA256 mismatch')
 
     def test_generated_outputs_are_allowed_only_after_build_and_do_not_hide_source_drift(self):
         output_root = self.root / 'vendor'
@@ -157,7 +160,7 @@ class ForkContract(unittest.TestCase):
         package = output / 'package'
         config = self.root / 'package_config.json'
         config.write_text(json.dumps({'packages': [{'name': 'webview_flutter_ohos', 'rootUri': package.as_uri()}]}))
-        args = ('--verify-package-config', config, '--output', output_root)
+        args = ('--verify-package-config', config, '--output', output_root, '--only', 'webview_flutter_ohos')
         self.cli(*args)
         generated = package / 'ohos/build/default/outputs/default/webview_flutter_ohos.har'
         generated.parent.mkdir(parents=True)

@@ -21991,6 +21991,11 @@ class L10nZh extends L10n {
   }
 
   @override
+  String stateAttachmentImageTooLarge(String name, int width, int height, int limit) {
+    return '图片「$name」是 $width×$height 像素，单边超过模型上限 $limit 像素；请切成多段分别发送（相邻段约 80 像素重叠），或先缩到 $limit 像素以内。';
+  }
+
+  @override
   String stateAttachmentFileLimit(String name) {
     return '文件「$name」超过 200 MB';
   }

@@ -26,6 +26,28 @@
 
 `darkMode` 开启时 ArkWeb 应用网页 `@media (prefers-color-scheme: dark)`，不改写未适配的页面，对应 Android 的 `DARK_STRATEGY_WEB_THEME_DARKENING_ONLY`。依据是公开文档；运行时切换后页面是否收到 `change` 事件、渲染进程退出后恢复界面是否出现，均须在设备验证。
 
+## 当前 image_picker 修复
+
+固定上游为 `oh-flutter/flutter_packages` 的 `image_picker-v1.2.1-ohos-1.0.1`，commit `1a027ce4c1739b26356fe30556c027bfad47aa94`，包目录 `packages/image_picker/image_picker_ohos`，共 67 个普通文件。只修改一个 ArkTS 文件 `ohos/src/main/ets/image_picker/ImageResizer.ets`：
+
+| 入口 | 上游行为 | 修补后行为 |
+|---|---|---|
+| `calculateTargetSize` | 先按轴各自 `Math.min`，再在需要缩放时用 `(height/originalHeight)*originalWidth` 与 `(width/originalWidth)*originalHeight` 交叉回填；当原图只有一边超限（如 1260×8208，上限 2560）时宽度已等于原宽，回填把高度又写回原高，**实际不缩放** | 取单一比例 `scale = min(1, maxWidth/width, maxHeight/height)`（`maxWidth`/`maxHeight` 不大于 0 视为未设），两边各乘 `scale` 取整 |
+| `Log.d` 的 `origin h` | 打印 `imageInfo.size.width` | 打印 `imageInfo.size.height` |
+
+手机截图缓存的附件名形如 `cachescaled_screenshot_*`（`context.cacheDir` 无尾斜杠，加 `scaled_` 前缀），正是这个缩放器的输出。缩放失效时 1260×8208 的原图直通到模型请求，DeepSeek Messages 对单边超过 8192 像素的图片整条返回 400，且历史每轮重放同一张图，会话永久失败。修好后按统一比例缩到 393×2560（长边 2560，宽高比不变），进入正常请求。
+
+该包在 `image_picker` fork 的 pubspec 里是 gitcode 分支依赖（`ref br_image_picker-v1.2.1_ohos`）。分支 head 为 `1af98579e1a95d4fca19e422d26f5b6856ac38ba`，与固定标签下的包树指纹同为 `de15e88bc1ba73112dca7e70109317de456f6c3600656832da764db818ee61da`，所以 `build-hap.sh` 实际解析的分支内容与本清单钉的标签内容一致，`check-arkts.sh` 按 overrides 里的标签取源也一致，无需额外的 overrides 或 FORK_TABLE 改动。上游若改写该分支，第一次 pub get 之后会以 `input package SHA256 mismatch` 直接失败，不会静默编进未审计的源码。
+
+独立复核（`FORK` 指上述固定标签下的完整包目录）：
+
+```sh
+python3 -I -B tooling/ohos/prepare-forks.py \
+  --package image_picker_ohos --input "$FORK" --output "$WORK/prepared-image-picker"
+```
+
+`--only NAME` 可在 `--package-config`、`--verify-package-config`、`--verify-installed` 三种模式下把清单临时收窄到指定包；契约测试用它只造单包 config，默认不传时行为不变。
+
 ## 构建接缝
 
 `check-arkts.sh --with-forks` 从既有固定 overrides 取上游，把需修补的 fork 扩展到完整包树，再调用准备器；编译副本来自准备后的 `package/ohos`。普通不带 `--with-forks` 的检查不编这些 fork，不能拿它证明 fork 编译通过。
@@ -45,6 +67,8 @@ DSH_WEBVIEW_FORK="$WORK/prepared/package" OHOS_TYPESCRIPT_PREFIX="$PWD/runtime/o
   tooling/ohos/tests/webview-parity-contract.mjs tooling/ohos/tests/islands-channel.test.mjs
 DSH_WEBVIEW_FORK="$FORK" python3 -I -B tooling/ohos/tests/prepare-forks-contract.py
 ```
+
+契约测试的 `--package-config` 夹具只造 `webview_flutter_ohos` 一个包，因此统一带 `--only webview_flutter_ohos`；清单里新增的包由各自的 `--package ... --input` 复核覆盖。
 
 第一组检查执行真实 ETS 中提取的 SSL 回调和 mixed-mode 方法体，配合明确的 handler 替身；测试不会重写成另一份等价实现。第二组执行真实的组件回调、属性表达式、`WebViewPlatformView`、`InstanceManager` 和 `IslandsPlugin.ets`，ArkWeb 与系统 API 是替身。第三组实际调用 CLI，检查未知源、错补丁/输出指纹、符号链接、覆盖保护、pub 选择、实际安装文件和失败时 overrides 保持。原始 fork 在前两组应失败，修补后通过。
 

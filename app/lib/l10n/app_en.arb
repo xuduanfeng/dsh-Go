@@ -6739,6 +6739,7 @@
   "statePetChatsQuestion": "{count, plural, =1{1 chat needs your answer} other{{count} chats need your answer}}",
   "stateAttachmentEmpty": "“{name}” is empty",
   "stateAttachmentImageLimit": "Image “{name}” exceeds 20 MB",
+  "stateAttachmentImageTooLarge": "Image “{name}” is {width}×{height} px; one side exceeds the {limit} px model limit. Split it into segments (about 80 px overlap) and send them separately, or downscale it below {limit} px per side.",
   "stateAttachmentFileLimit": "File “{name}” exceeds 200 MB",
   "stateAttachmentTotalLimit": "Attachments exceed 400 MB in total",
   "stateBotFinished": "{name} finished working",
