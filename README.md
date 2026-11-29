@@ -20,6 +20,13 @@
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><img alt="QQ 群 1132118290" src="https://img.shields.io/badge/QQ%20%E7%BE%A4-1132118290-4B67B4?style=flat-square&logo=tencentqq&logoColor=white&labelColor=2B3245"></a>
 </p>
 
+> **本仓库是社区 fork，含 HarmonyOS 移植版。**
+> 上游为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go)。本仓在其基础上移植 HarmonyOS / OpenHarmony（API 26+，oh-flutter 3.47.9-ohos），Android 版保持可用。
+> - **下载**：[Releases](https://github.com/xuduanfeng/dsh-Go/releases) —— 当前 HAP 为 unsigned，需自行签名（见 [app/ohos/README.md](app/ohos/README.md) 的「签名」小节）
+> - **构建**：[app/ohos/README.md](app/ohos/README.md)
+> - **与上游的差异**：[compare](https://github.com/ccch1mneyyy/dsh-Go/compare/main...xuduanfeng:dsh-Go:main)
+> - **非官方构建**：与上游团队无关；许可证 AGPL-3.0，源码即本仓。
+
 <p align="center">
   <a href="https://trendshift.io/repositories/319451"><img src="https://trendshift.io/api/badge/trendshift/repositories/319451/daily" alt="DSH Go：Trendshift 全语言日榜第一（2026-10-30）" width="250" height="55"></a><br>
   <sub>Trendshift 全语言日榜 #1 · 2026-10-30</sub>
@@ -194,6 +201,16 @@ DSH Go 提供聊天界面、本机运行环境和远程连接，是基于 [DeepS
 
 本地引擎默认使用 PRoot 兼容启动。开发者选项中的直接启动默认关闭，开启后的兼容性和回退方式见[常见问题](docs/guide/zh/11-faq.md)。当前 Android 构建以 APK 侧载为目标，不是 Google Play 发布配置。
 
+### HarmonyOS / OpenHarmony
+
+本 fork 额外提供 HarmonyOS 版，最低 API 26（HarmonyOS 7.0.0 及以上）。
+
+1. 从 [Releases](https://github.com/xuduanfeng/dsh-Go/releases) 下载 HAP。它是 **unsigned** 的：直接安装会被系统拒绝。
+2. 自行签名：AGC 创建调试证书与 Profile（`hdc shell bm get -u` 取 UDID，必须 64 位），再用 SDK 自带的 `hap-sign-tool.jar` 签名。完整命令见 [app/ohos/README.md](app/ohos/README.md) 的「签名」小节。
+3. `hdc install signed.hap`，或在文件管理器中打开签名后的 HAP 安装。
+
+当前版本为开发者自测，未上架应用市场；受限权限（剪贴板、系统保活）只在调试签名包中开启。
+
 ## 数据与权限
 
 模型请求会发送给你配置的提供方。开启手机操控后，任务需要的屏幕文字可能发送给模型，支持看图的模型也可能收到截图；请先阅读 App 的权限说明。
@@ -254,6 +271,8 @@ Android 8 及以上。手机直接下载 Release 页面上的安装包即可，�
 
 ## 从源码构建
 
+> HarmonyOS 不走上文的 Linux x86_64 流程：用 oh-flutter 3.47.9-ohos + `tooling/ohos/build-hap.sh` 构建，AOT 必须由 macOS CI 产出。见 [app/ohos/README.md](app/ohos/README.md)。
+
 以下流程面向 **Linux x86_64**。当前工具链脚本默认安装 JDK 17、Flutter 3.47.7 和 Android SDK/NDK；App 要求 Dart `^3.13.5`。准备 Bash、Git、curl、tar、unzip、xz、Python 3、zstd（Python 未提供 `compression.zstd` 时用于解包 zstd 压缩的 deb）、file 和常见 GNU 命令；重新解析 Ubuntu 软件包锁时还需要 gpgv。
 
 先取得完整源码和项目资源。`app/pubspec.yaml` 声明的字体、图片等都是构建输入，运行时包由下面的脚本生成。
@@ -304,6 +323,10 @@ DSH_BETA_TOKEN_FILE= bash tooling/build-apk.sh --dry-run -f all
 | `docs/assets/` | 本页用到的展示图、桌宠动图和社群二维码 |
 | `tooling/` | 工具链、Android APK/iOS 开发构建与诊断脚本 |
 | `services/`、`site/`、`infra/` | 配套分享服务、网站和部署材料 |
+| `app/ohos/` | HarmonyOS ArkTS 壳与 oh-flutter 工程 |
+| `runtime/ohos/` | HarmonyOS 运行时、原生库与打包脚本 |
+| `tooling/ohos/` | HarmonyOS 构建、签名与审计脚本 |
+| `docs/guide/harmony/` | HarmonyOS 使用差异说明 |
 
 ## 参与贡献
 
@@ -354,6 +377,17 @@ Phase 相关代码经作者授权按 MIT 许可使用。DeepSeek Harness、PiPil
 DSH Go 的名称、标识、Deepy 小鲸鱼和鲸娘等形象不在 AGPL 授权范围内，使用条款见 [ASSETS.md](ASSETS.md)。
 
 <sub>远程连接协议与 [ds-harness-remote](https://github.com/liguobao/ds-harness-remote)（MIT）兼容；来源与条款见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。</sub>
+
+## Tested on
+
+| 项目 | 环境 |
+| --- | --- |
+| 设备 | HUAWEI HBP-AL00（主力验证机）；HUAWEI HBN-AL00（2026-11-06 起旁加载） |
+| 系统 | HarmonyOS 7.0.0.111（OpenHarmony 7.0.0.111），API 26 |
+| App | dsh-Go 1.4.1（versionCode 11，2026-11-29 真机验证） |
+| 构建 | oh-flutter 3.47.9-ohos，AOT 由 macOS CI 生成 |
+
+以上为开发者自测，非官方认证。其他机型/系统版本可能可用，但未逐一验证。
 
 <br>
 
