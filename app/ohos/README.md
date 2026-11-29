@@ -1,6 +1,39 @@
 # HarmonyOS 工程
 
-用 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 3.47.9-ohos 构建，最低 API 26（模板的 `compatibleSdkVersion`，也是这一版 Flutter 引擎的要求）。安卓不读这个目录。
+本目录是 dsh-Go 的 HarmonyOS / OpenHarmony 壳工程（oh-flutter + ArkTS）。它与 `runtime/ohos/`（原生运行时、libnode、打包脚本）和 `tooling/ohos/`（构建、签名、审计脚本）配合使用；Android 构建不读这里。
+
+## 构建链路总览
+
+从改代码到装上手机一共七个环节。**只有 Dart AOT 必须在 macOS 上做**（GitHub Actions 的 macos runner），其余环节在 Linux 或 Windows 上都能完成。
+
+```mermaid
+flowchart TD
+    dev["① 开发机 · 任意系统<br/>写 Dart、ArkTS 壳与构建脚本"] --> push["② git push 到 ohos/** 分支"]
+    push --> ci["③ GitHub Actions · macOS runner<br/>编 Dart AOT"]
+    ci --> aot["artifact：ohos-aot-&lt;sha&gt;<br/>arm64-v8a/ + flutter_assets/"]
+    dev --> nat["④ Linux 构建机（容器 dsh-ohos-build）<br/>build-hap-libs.py → 5 个 .so<br/>compose-runtime.py → dsh-runtime-rawfile.zip"]
+    aot --> pack["⑤ 打包机（Linux）<br/>check-arkts.sh --full + hvigor<br/>拼出未签名 HAP"]
+    nat --> pack
+    pack --> unsigned["未签名 HAP<br/>audit-hap.py 逐项核对"]
+    unsigned --> sign["⑥ 签名机 · 任意有 JDK 的机器<br/>AGC 调试证书 + 调试 Profile<br/>hap-sign-tool.jar sign-app"]
+    sign --> install["⑦ 手机 · HarmonyOS / OpenHarmony<br/>hdc install + aa start"]
+```
+
+图里 ①②④⑤⑥⑦ 都能在 Linux 或 Windows 完成；只有 ③ 被限制在 macOS，因为 3.47 配套的 `gen_snapshot`、`frontend_server` 只发布了 macOS 版。
+
+**各环节的替代路径与验证状态**（区分「已验证」「未验证」「已证不可行」）：
+
+| 环节 | 已验证做法 | 其他路径 |
+|---|---|---|
+| ① 开发 | Windows 上用 build 脚本；Linux 同样可改 | macOS 开发（理论可行，未实测） |
+| ② 推送 | `git push` 到 `ohos/**` 触发 CI | `workflow_dispatch` 手动触发（未在本仓配） |
+| ③ Dart AOT | GitHub Actions macos-latest → `ohos-aot-<sha>` | 本机 macOS 直接 `flutter build hap`（应与 CI 等价，未对比验证）；Linux 用 OBS 的 3.12.2 `gen_snapshot`（快照格式不匹配，**已证不可行**）；Windows 回退 OBS 3.12.2（kernel 130/138 不匹配，**已证不可行**） |
+| ④ 原生库 | 全量构建 libnode（约 80 分钟） | `ensure-libnode.sh` 按输入指纹复用旧产物（已验证 exit 0，可省 80 分钟）；ccache 加速（构建脚本未启用，未实测） |
+| ⑤ 打 HAP | `check-arkts.sh --full` + 公开 hvigor | DevEco Studio 直接打开 `app/ohos`（缺 flutter-hvigor-plugin，**不可行**）；上架用 Command Line Tools 的 HarmonyOS 分支重打（未验证，本机只有 OpenHarmony 公开 SDK） |
+| ⑥ 签名 | AGC 调试证书 + 调试 Profile + `hap-sign-tool.jar` | 发布证书签名（未验证，作者没有发布证书）；自建 p12 + 自签 Profile（鸿蒙不允许自签 Profile，未验证） |
+| ⑦ 安装 | `hdc install` 签名包 + `aa start` | 手机文件管理器打开 HAP（待确认）；应用市场上架（未上架，需发布证书 + 审核） |
+
+用 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 3.47.9-ohos 构建，最低 API 26（模板的 `compatibleSdkVersion`，也是这一版 Flutter 引擎的要求）。
 
 ```sh
 FLUTTER_OHOS=/path/to/flutter-ohos/bin/flutter \
@@ -11,9 +44,14 @@ DSH_NODE_HEADERS=/path/to/node-v24.22.1/src \
 
 `DSH_OHOS_NATIVE_LIBS` 是 `runtime/ohos/native/build-hap-libs.py` 的输出（见 `runtime/ohos/node/BUILD.md`），只在本次构建放进 `entry/libs/arm64-v8a`，缺任何一个库都直接失败。
 
+## 下载与安装（unsigned HAP）
+
+- Release 页面的 HAP 是 **unsigned** 的：仓库不保存任何签名材料（证书、Profile、p12 密钥都不入库），所以别人下载后不能直接安装。
+- 安装顺序：先按下面的「签名」小节用 AGC 调试证书签一遍，再 `hdc install`；或者在文件管理器中打开签名后的 HAP。
+
 ## 现状
 
-- 测试包从 2026-11-06 起在 HBN-AL00（HarmonyOS 7.0.0.111）上旁加载安装运行，本机引擎、远程主机、语音、通话都在用；还没有上架应用市场。各通道的协议和尚待真机确认的边界在 `docs/design/harmonyos/`，总览是那里的 `README.md`。
+- 测试包从 2026-11-06 起在 HBN-AL00、2026-11-29 起在 HBP-AL00（均为 HarmonyOS 7.0.0.111 / API 26）上旁加载安装运行，本机引擎、远程主机、语音、通话都在用；还没有上架应用市场。各通道的协议和尚待真机确认的边界在 `docs/design/harmonyos/`，总览是那里的 `README.md`。
 - 和 Android 的差别按功能处理：能做的直接用同一套界面，做不到的由 `androidSystemFeaturesProvider` 隐藏，用户能看到的差别写在 `docs/guide/harmony/`。没有手机操控（换成系统操作）、App 外的宠物和悬浮条、无障碍。
 - 仓库里的权限是联网、读网络状态、振动、麦克风、持久文件授权（`FILE_ACCESS_PERSIST`）及远程连接可选静音模式所用的普通后台权限（`KEEP_BACKGROUND_RUNNING`）。文件走系统选择器，不申请 `READ_MEDIA`。读剪贴板（`READ_PASTEBOARD`）和本机任务保活（`KEEP_BACKGROUND_RUNNING_SYSTEM`）是受限权限，只在 debug/device 签名的包里由 `tooling/ohos/hap-distribution.py` 加上，应用市场版本没有。
 - 远程连接默认使用系统短时任务。开启静音实验后，退后台时额外尝试音频长时任务，只写全零 PCM；系统可能通知、拒绝或中止，不保证延长后台时间，也不重试当前后台周期。
@@ -22,6 +60,34 @@ DSH_NODE_HEADERS=/path/to/node-v24.22.1/src \
 - 设置 › 主题可以换桌面图标（`bundleManager.setAlternateIcon`），也可以把自己的图片做成桌面快捷方式（AppGallery Kit，见 `docs/design/harmonyos/picture-shortcut.md`，真机表现待确认）。
 - 伙伴小屋有一张 2×4 的桌面卡片（`CompanionFormAbility`、`ets/widget/pages/CompanionCard.ets`），点开回到小屋；卡片只在 App 运行时更新。
 - 冷启动有启动动画（`dsh/launch`），设置 › 主题可以换自定义启动画面。系统启动页的图标不能跟着备用图标换，所以系统启动页上总是默认图标。
+
+## 签名
+
+签名材料（证书 `.cer`、Profile `.p7b`、密钥库 `.p12`）不放进仓库；本仓库的脚本默认从 `~/keys/dsh-ohos` 读取，那只是作者本机的路径，你可以换成自己的目录。
+
+1. **取 UDID**：`hdc shell bm get -u` 输出的是 64 位 UDID；`hdc list targets` 里的是 16 位序列号，AGC 会拒收，别混用。
+2. **AGC 准备材料**：在 AppGallery Connect 里添加设备（填上面的 64 位 UDID）→ 创建调试证书（`.cer`）→ 创建调试 Profile（`.p7b`）→ 下载；本地还要有一个对应别名的 p12 密钥库。
+3. **本地签名**（`hap-sign-tool.jar` 在 Command Line Tools 的 `sdk/*/toolchains/lib` 下）：
+
+```sh
+java -jar hap-sign-tool.jar sign-app -mode localSign \
+  -keyAlias <别名> -signAlg SHA256withECDSA \
+  -keystoreFile dshgo.p12 -keystorePwd <pwd> \
+  -appCertFile dshgo-debug.cer -profileFile dshgo-debugDebug.p7b \
+  -inFile entry-default-unsigned.hap -outFile dshgo-signed.hap
+
+java -jar hap-sign-tool.jar verify-app -inFile dshgo-signed.hap
+```
+
+4. **装机**：`hdc install dshgo-signed.hap`，或手机上用文件管理器打开签名后的 HAP。
+5. **启动**：`hdc shell aa start -a EntryAbility -b com.xuduanfeng.dshgo`（bundleName 以 `AppScope/app.json5` 为准；本 fork 默认是 `com.xuduanfeng.dshgo`）。
+
+注意事项：
+
+- 调试 Profile 只认 AGC「设备管理」里登记过的 UDID。换一台手机要重新添加设备、重新下载 Profile，否则安装会报签名/设备不匹配。
+- p12 密码不要写进日志、截图或提交。
+- 锁屏时 `aa start` 会报 `10106102 The device screen is locked`，先解锁再启动；开发者模式不能自动解锁。
+- `hdc install` 报 `install failed due to grant request permissions failed` 时，先确认用的是带调试 Profile 的签名包；受限权限只在 debug/device 签名包里开启。
 
 ## 测试包
 
