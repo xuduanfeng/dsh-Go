@@ -95,6 +95,9 @@ class HostReadController extends Notifier<HostReadState> {
 
   /// Highest turn already accepted by this Host in this process.
   final Map<String, int> _acked = {};
+  HostReadState _last = const HostReadState();
+
+  int _failures = 0;
 
   String get _pendingKey => 'host.read.pending.${host.kind.name}.${host.id}';
 
@@ -123,10 +126,16 @@ class HostReadController extends Notifier<HostReadState> {
       _api = DshSessionStatusApi(client);
       unawaited(_attach(generation));
     }
-    return state.loaded ? state : const HostReadState();
+    return _last;
   }
 
   bool _current(int generation) => ref.mounted && generation == _generation;
+
+  /// 3s, 6s, ... capped at 30s: a Host that is off must not be polled hot.
+  Duration _retryDelay() {
+    final seconds = 3 * (_failures < 10 ? _failures : 10);
+    return Duration(seconds: seconds < 3 ? 3 : seconds);
+  }
 
   Future<void> _attach(int generation) async {
     final api = _api;
@@ -134,7 +143,8 @@ class HostReadController extends Notifier<HostReadState> {
     try {
       final snapshot = await api.snapshot();
       if (!_current(generation)) return;
-      state = HostReadState(
+      _failures = 0;
+      _last = state = HostReadState(
         supported: true,
         persistent: snapshot.persistent,
         loaded: true,
@@ -147,11 +157,12 @@ class HostReadController extends Notifier<HostReadState> {
       if (!_current(generation)) return;
       if (DshSessionStatusApi.unsupported(error)) {
         // No service on this Host: the drawer keeps its local memory.
-        state = const HostReadState(supported: false);
+        _last = state = const HostReadState(supported: false);
         return;
       }
-      state = state.copyWith(error: error);
-      _retry = Timer(const Duration(seconds: 3), () {
+      _last = state = state.copyWith(error: error);
+      _failures += 1;
+      _retry = Timer(_retryDelay(), () {
         if (!_current(generation)) return;
         unawaited(_attach(generation));
       });
@@ -162,7 +173,7 @@ class HostReadController extends Notifier<HostReadState> {
     if (!ref.mounted) return;
     switch (frame) {
       case SessionStatusBaseline(:final items):
-        state = HostReadState(
+        _last = state = HostReadState(
           supported: true,
           persistent: state.persistent,
           loaded: true,
@@ -170,7 +181,7 @@ class HostReadController extends Notifier<HostReadState> {
         );
         _afterBaseline();
       case SessionStatusChanged(state: final next):
-        state = state.copyWith(records: {...state.records, next.sessionId: next}, loaded: true);
+        _last = state = state.copyWith(records: {...state.records, next.sessionId: next}, loaded: true);
         // A turn that ended while its conversation is on screen is read here.
         if (ref.read(currentSessionProvider) == next.sessionId) _ack(next.sessionId, next);
     }
@@ -179,14 +190,15 @@ class HostReadController extends Notifier<HostReadState> {
   void _onError(Object error, int generation) {
     if (!_current(generation)) return;
     if (DshSessionStatusApi.unsupported(error)) {
-      state = const HostReadState(supported: false);
+      _last = state = const HostReadState(supported: false);
       unawaited(_follow?.cancel());
       _follow = null;
       return;
     }
-    state = state.copyWith(error: error, loaded: false);
+    _last = state = state.copyWith(error: error, loaded: false);
     _retry?.cancel();
-    _retry = Timer(const Duration(seconds: 3), () {
+    _failures += 1;
+    _retry = Timer(_retryDelay(), () {
       if (!_current(generation)) return;
       unawaited(_attach(generation));
     });
@@ -262,7 +274,7 @@ class HostReadController extends Notifier<HostReadState> {
             continue;
           }
           if (DshSessionStatusApi.unsupported(error)) {
-            state = const HostReadState(supported: false);
+            _last = state = const HostReadState(supported: false);
             return;
           }
           rethrow;
@@ -273,10 +285,10 @@ class HostReadController extends Notifier<HostReadState> {
       unawaited(_savePending());
     } on Object catch (error) {
       if (DshSessionStatusApi.unsupported(error)) {
-        state = const HostReadState(supported: false);
+        _last = state = const HostReadState(supported: false);
         return;
       }
-      state = state.copyWith(error: error);
+      _last = state = state.copyWith(error: error);
     } finally {
       _flushing = false;
     }
