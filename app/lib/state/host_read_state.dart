@@ -242,7 +242,9 @@ class HostReadController extends Notifier<HostReadState> {
 
   void _ack(String sessionId, SessionReadState record) {
     final throughTurn = record.completedTurn;
-    if (throughTurn <= 0) return;
+    // An explicit unread mark on a conversation with no finished turn still has
+    // to be cleared by opening it, so the zero-turn case is not a no-op.
+    if (throughTurn <= 0 && !record.manualUnread) return;
     if ((_acked[sessionId] ?? -1) >= throughTurn) return;
     if ((_pending[sessionId] ?? -1) >= throughTurn) {
       unawaited(_flush());
@@ -281,6 +283,24 @@ class HostReadController extends Notifier<HostReadState> {
         }
         _pending.remove(sessionId);
         _acked[sessionId] = throughTurn;
+        // The Host publishes `changed` after every mark, but this device may have
+        // acknowledged before its follow stream was ready. Clearing the record
+        // locally keeps the drawer honest until the next baseline arrives.
+        final answered = state.records[sessionId];
+        if (answered != null) {
+          _last = state = state.copyWith(
+            records: {
+              ...state.records,
+              sessionId: SessionReadState(
+                sessionId: answered.sessionId,
+                completedTurn: answered.completedTurn,
+                failed: answered.failed,
+                readTurn: throughTurn > answered.readTurn ? throughTurn : answered.readTurn,
+                manualUnread: false,
+              ),
+            },
+          );
+        }
       }
       unawaited(_savePending());
     } on Object catch (error) {
