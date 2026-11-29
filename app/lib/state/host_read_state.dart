@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'session_attention_state.dart' show drawerSeenProvider;
+import 'notify_state.dart';
 import 'sessions_state.dart';
 
 /// What one Host says about its conversations' read state.
@@ -117,6 +118,10 @@ class HostReadController extends Notifier<HostReadState> {
       if (previous != null) acknowledge(previous);
       if (next != null) acknowledge(next);
     });
+    ref.listen(appForegroundProvider, (previous, next) {
+      if (!ref.mounted || ref.read(activeHostProvider) != host) return;
+      if (next && previous == false) _afterBaseline();
+    });
     ref.onDispose(() {
       _generation++;
       _follow?.cancel();
@@ -183,7 +188,10 @@ class HostReadController extends Notifier<HostReadState> {
       case SessionStatusChanged(state: final next):
         _last = state = state.copyWith(records: {...state.records, next.sessionId: next}, loaded: true);
         // A turn that ended while its conversation is on screen is read here.
-        if (ref.read(currentSessionProvider) == next.sessionId) _ack(next.sessionId, next);
+        if (ref.read(currentSessionProvider) == next.sessionId &&
+            ref.read(appForegroundProvider)) {
+          _ack(next.sessionId, next);
+        }
     }
   }
 
@@ -207,6 +215,9 @@ class HostReadController extends Notifier<HostReadState> {
   /// A baseline replaced the records: catch the local drawer memory up for
   /// what the Host already read, then deliver queued acknowledgements.
   void _afterBaseline() {
+    // Background turns must not be acknowledged: a red dot is the only cue
+    // that something finished while the app was elsewhere.
+    if (!ref.read(appForegroundProvider)) return;
     // Only the host whose drawer is showing owns the local memory; another
     // host's baseline must not mark conversations of this one as seen.
     if (ref.read(activeHostProvider) == host) {
