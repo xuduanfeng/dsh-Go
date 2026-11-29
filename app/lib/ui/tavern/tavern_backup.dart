@@ -7,13 +7,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/ohos_file_pick.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/brief_notice.dart';
 import 'tavern_widgets.dart';
@@ -38,7 +38,11 @@ final tavernBackupShareProvider = Provider<Future<void> Function(String path, St
 /// swap it.
 final tavernBackupPickerProvider = Provider<Future<String?> Function()>(
   (ref) =>
-      () async => (await FilePicker.pickFiles()).firstOrNull?.path,
+      () async {
+        // The copy outlives the pick: the restore reads it from the cache.
+        final picked = (await pickFilesInto(() => getTemporaryDirectory(), prefix: 'tavern-backup')).firstOrNull;
+        return picked?.file.path;
+      },
 );
 
 /// Restores the ZIP at a path over the tavern: the engine closed first, and

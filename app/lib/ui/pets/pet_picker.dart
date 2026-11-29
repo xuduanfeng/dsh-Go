@@ -9,7 +9,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -20,6 +19,7 @@ import '../../pets/pet_pack.dart';
 import '../../pets/pet_prefs.dart';
 import '../../pets/pet_signals.dart';
 import '../../pets/pet_state.dart';
+import '../../state/ohos_file_pick.dart';
 import '../bots/bot_sheets.dart' show confirmDelete;
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
@@ -37,19 +37,13 @@ Map<String, String> get petNames => {
 /// Picks a pack zip: a file the importer can read. Null when cancelled.
 final petPackPickerProvider = Provider<Future<File?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.pickFile();
-    if (picked == null) return null;
     // Picks may be content URIs: bring it somewhere the unzipper can seek.
-    final temp = File(
-      '${(await getTemporaryDirectory()).path}/pet-import-${DateTime.now().microsecondsSinceEpoch}.zip',
+    final picked = await pickFileInto(
+      () async => File(
+        '${(await getTemporaryDirectory()).path}/pet-import-${DateTime.now().microsecondsSinceEpoch}.zip',
+      ),
     );
-    final sink = temp.openWrite();
-    try {
-      await sink.addStream(picked.readAsByteStream());
-    } finally {
-      await sink.close();
-    }
-    return temp;
+    return picked?.file;
   },
 );
 

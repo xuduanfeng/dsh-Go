@@ -8,9 +8,11 @@ import 'dart:ui' show Color;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show FontLoader;
+import 'package:path_provider/path_provider.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../pets/pet_name_alias.dart';
+import '../../../state/ohos_file_pick.dart';
 import '../../../themes/theme_library.dart';
 import '../../../themes/theme_pack.dart';
 import '../../../themes/theme_pack_validator.dart';
@@ -35,16 +37,41 @@ const _fontExtensions = ['.ttf', '.otf'];
 String _t(String zh, String en) => AppLocale.isEnglish ? en : zh;
 
 Future<({String name, Uint8List bytes})?> _pickBounded(List<String> extensions, int maxBytes) async {
-  final picked = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: extensions);
-  if (picked == null) return null;
-  final length = await picked.length();
-  if (length != null && length > maxBytes) throw const ThemeImportException(ThemeImportProblem.tooLarge);
-  final builder = BytesBuilder(copy: false);
-  await for (final chunk in picked.readAsByteStream()) {
-    builder.add(chunk);
-    if (builder.length > maxBytes) throw const ThemeImportException(ThemeImportProblem.tooLarge);
+  final suffix = extensions.isEmpty
+      ? ''
+      : (extensions.first.startsWith('.') ? extensions.first : '.${extensions.first}');
+  PickedLocalFile? picked;
+  try {
+    picked = await pickFileInto(
+      () async => File(
+        '${(await getTemporaryDirectory()).path}/theme-studio-${DateTime.now().microsecondsSinceEpoch}$suffix',
+      ),
+      type: FileType.custom,
+      allowedExtensions: extensions,
+      maxFileBytes: maxBytes,
+    );
+  } on FilePickException catch (error) {
+    // The native copy refuses an oversized pick before it lands in cache.
+    if (error.tooLarge) throw const ThemeImportException(ThemeImportProblem.tooLarge);
+    rethrow;
   }
-  return (name: picked.name, bytes: builder.takeBytes());
+  if (picked == null) return null;
+  final source = picked.file;
+  final name = picked.name;
+  try {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in source.openRead()) {
+      builder.add(chunk);
+      if (builder.length > maxBytes) throw const ThemeImportException(ThemeImportProblem.tooLarge);
+    }
+    return (name: name, bytes: builder.takeBytes());
+  } finally {
+    try {
+      await source.delete();
+    } on FileSystemException {
+      // Cache: the system clears it.
+    }
+  }
 }
 
 class ThemeStudioController extends ChangeNotifier {
