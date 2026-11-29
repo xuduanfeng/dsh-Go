@@ -211,6 +211,8 @@ This fork also ships a HarmonyOS build, minimum API 26 (HarmonyOS 7.0.0+).
 
 Developer-tested build, not on any app store; restricted permissions (clipboard, background keep-alive) are only enabled in debug-signed packages.
 
+Optional companion plugins (usage HUD, session admin, transcript import) are listed in the "配套插件" section of [app/ohos/README.md](app/ohos/README.md).
+
 ## Data and permissions
 
 Model requests go to the provider you configure. During phone-control tasks, relevant screen text may be sent to the model, and vision-capable models may receive screenshots. Read the app's permission disclosure before enabling the feature.
