@@ -138,11 +138,13 @@ JAVA_HOME=/path/to/jdk tooling/ohos/check-arkts.sh --sdk /path/to/ohos-sdk/linux
 
 ## 配套插件（可选，非官方）
 
-以下插件由同一作者维护，独立仓、MIT 许可，不在本移植仓的 AGPL 范围内：
+以下插件由同一作者维护，独立仓、MIT 许可，不在本移植仓的 AGPL 范围内。
+
+**本仓不内置用量面板**：状态条、费用面板与每轮费用脚注全部由 `dsh-go-usage-hud` 插件提供，装插件才显示（1.4.1+13 起；更早的 fork 版本曾把同一份功能内置在桥里，与插件同时启用会重复出现两个「复制用量」按钮）。
 
 | 插件 | 用途 | 安装 |
 |---|---|---|
-| `dsh-go-usage-hud` | 状态条、用量与费用面板、每轮费用脚注 | 插件管理器搜索 `dsh-go-usage-hud`，或 `plugin_manager install_bundle dsh-go-usage-hud@latest --registry=https://registry.npmjs.org/` |
+| `dsh-go-usage-hud` | 状态条、用量与费用面板、每轮费用脚注（需安装，本仓不内置） | 插件管理器搜索 `dsh-go-usage-hud`，或 `plugin_manager install_bundle dsh-go-usage-hud@latest --registry=https://registry.npmjs.org/` |
 | `dshgo-session-admin` | 列出 / 永久删除本机会话（需引擎 `dshGoDeletionVersion = 2`，本仓 1.4.x 已含） | 同上，包名 `dshgo-session-admin` |
 | `dshgo-transcript-import` | 把已有聊天记录导入成新的 DSH 会话（任意 DSH 宿主可用） | 桌面/网页：`dsh plugin --profile web add dshgo-transcript-import`；dsh-Go：插件管理器 |
 
