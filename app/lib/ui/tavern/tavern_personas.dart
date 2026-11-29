@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/ohos_file_pick.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
@@ -37,15 +38,24 @@ Future<Directory> _avatarDir() async {
 
 /// Picks a picture and copies it in. Null when nothing was picked.
 Future<String?> _pickAvatar() async {
-  final file = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
-  if (file == null) return null;
-  final dir = await _avatarDir();
-  await dir.create(recursive: true);
-  final dot = file.name.lastIndexOf('.');
-  final ext = dot < 0 ? 'png' : file.name.substring(dot + 1).toLowerCase();
-  final out = File('${dir.path}/${DateTime.now().microsecondsSinceEpoch}.$ext');
-  await out.writeAsBytes(await file.readAsBytes(), flush: true);
-  return out.path;
+  final picked =
+      (await pickFilesInto(() => getTemporaryDirectory(), prefix: 'tavern-avatar', type: FileType.image)).firstOrNull;
+  if (picked == null) return null;
+  try {
+    final dir = await _avatarDir();
+    await dir.create(recursive: true);
+    final dot = picked.name.lastIndexOf('.');
+    final ext = dot < 0 ? 'png' : picked.name.substring(dot + 1).toLowerCase();
+    final out = File('${dir.path}/${DateTime.now().microsecondsSinceEpoch}.$ext');
+    await out.writeAsBytes(await picked.file.readAsBytes(), flush: true);
+    return out.path;
+  } finally {
+    try {
+      await picked.file.delete();
+    } on FileSystemException {
+      // Cache: the system clears it.
+    }
+  }
 }
 
 /// Removes a picture this page copied in, once nothing points at it.

@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/appearance_state.dart';
 import '../../../state/artifacts.dart' show filesChannelProvider;
+import '../../../state/ohos_file_pick.dart';
 import '../../../state/workshop_catalog_state.dart';
 import '../../../themes/theme_library.dart';
 import '../../common/app_sheet.dart';
@@ -26,18 +27,14 @@ export 'theme_studio_sheet.dart' show ThemeStudioSheet;
 
 final themePackPickerProvider = Provider<Future<File?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['zip']);
-    if (picked == null) return null;
-    final temp = File(
-      '${(await getTemporaryDirectory()).path}/theme-import-${DateTime.now().microsecondsSinceEpoch}.zip',
+    final picked = await pickFileInto(
+      () async => File(
+        '${(await getTemporaryDirectory()).path}/theme-import-${DateTime.now().microsecondsSinceEpoch}.zip',
+      ),
+      type: FileType.custom,
+      allowedExtensions: const ['zip'],
     );
-    final sink = temp.openWrite();
-    try {
-      await sink.addStream(picked.readAsByteStream());
-    } finally {
-      await sink.close();
-    }
-    return temp;
+    return picked?.file;
   },
 );
 

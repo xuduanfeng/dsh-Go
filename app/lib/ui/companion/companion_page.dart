@@ -8,7 +8,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +53,7 @@ import '../../state/chat_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/models_state.dart';
+import '../../state/ohos_file_pick.dart';
 import '../../state/phone_state.dart' show phoneChannelProvider;
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
@@ -2652,19 +2652,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   /// A pack the person picks.
   Future<void> _import() => _installFrom((claim) async {
-    final picked = await FilePicker.pickFile();
-    if (picked == null) return null;
     // Picks may be content URIs: bring it somewhere the unzipper can seek.
-    final temp = claim(
-      '${(await getTemporaryDirectory()).path}/companion-import-${DateTime.now().microsecondsSinceEpoch}.zip',
+    final picked = await pickFileInto(
+      () async => claim(
+        '${(await getTemporaryDirectory()).path}/companion-import-${DateTime.now().microsecondsSinceEpoch}.zip',
+      ),
     );
-    final sink = temp.openWrite();
-    try {
-      await sink.addStream(picked.readAsByteStream());
-    } finally {
-      await sink.close();
-    }
-    return temp;
+    return picked?.file;
   });
 
   /// The pack inside the app, through the same checks as any other.

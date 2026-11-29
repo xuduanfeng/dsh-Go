@@ -10,14 +10,17 @@
 // while it is the one the state layer has.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/attachments.dart' show formatBytes;
+import '../../state/ohos_file_pick.dart';
 import '../../state/workshop_auth_state.dart';
 import '../../state/workshop_publish_sources.dart';
 import '../../state/workshop_publish_state.dart';
@@ -36,9 +39,22 @@ typedef WorkshopCover = ({WorkshopPreviewInput input, Uint8List bytes});
 /// Picks an image and returns its upload-ready PNG, or null on cancellation.
 final workshopCoverPickerProvider = Provider<Future<Uint8List?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.pickFile(type: FileType.image);
+    final picked = await pickFileInto(
+      () async => File(
+        '${(await getTemporaryDirectory()).path}/workshop-cover-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+      type: FileType.image,
+    );
     if (picked == null) return null;
-    return workshopReadCover(picked.readAsByteStream(), length: await picked.length());
+    try {
+      return await workshopReadCover(picked.file.openRead(), length: picked.size);
+    } finally {
+      try {
+        await picked.file.delete();
+      } on FileSystemException {
+        // Cache: the system clears it.
+      }
+    }
   },
 );
 

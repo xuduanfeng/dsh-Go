@@ -19,6 +19,7 @@ import '../../../companion/companion_state.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/speech_audio.dart';
 import '../../../speech/speech_settings.dart';
+import '../../../state/ohos_file_pick.dart';
 import '../../../state/voice_settings.dart';
 import '../../common/app_sheet.dart';
 import '../../companion/companion_stage.dart';
@@ -34,20 +35,29 @@ const _maxBytes = 30 * 1024 * 1024;
 /// Where a picked picture is kept, replacing the one before. Null when cancelled.
 final callBackdropPickerProvider = Provider<Future<String?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.pickFile(type: FileType.image);
+    final picked = await pickFileInto(
+      () async => File(
+        '${(await getTemporaryDirectory()).path}/call-backdrop-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+      type: FileType.image,
+    );
     if (picked == null) return null;
-    final size = picked.lengthSync();
-    if (size != null && size > _maxBytes) throw const FileSystemException('too large');
     final folder = Directory('${(await getApplicationSupportDirectory()).path}/call');
     await folder.create(recursive: true);
-    final ext = (picked.extension ?? 'jpg').toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
-    // A new name each time: the image cache never shows the old one.
-    final file = File('${folder.path}/backdrop-${DateTime.now().millisecondsSinceEpoch}.$ext');
-    final sink = file.openWrite();
     try {
-      await sink.addStream(picked.readAsByteStream());
+      if (picked.size > _maxBytes) throw const FileSystemException('too large');
+      final dot = picked.name.lastIndexOf('.');
+      final raw = dot < 0 ? '' : picked.name.substring(dot + 1).toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+      final ext = raw.isEmpty ? 'jpg' : raw;
+      // A new name each time: the image cache never shows the old one.
+      final file = File('${folder.path}/backdrop-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await picked.file.copy(file.path);
     } finally {
-      await sink.close();
+      try {
+        await picked.file.delete();
+      } on FileSystemException {
+        // Cache: the system clears it.
+      }
     }
     await for (final old in folder.list()) {
       if (old is File && old.path != file.path && old.uri.pathSegments.last.startsWith('backdrop-')) {

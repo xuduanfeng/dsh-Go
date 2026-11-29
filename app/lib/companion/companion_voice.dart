@@ -21,6 +21,7 @@ import '../speech/deepseek_speech.dart';
 import '../speech/speech_audio.dart';
 import '../speech/speech_out.dart';
 import '../state/android_features.dart';
+import '../state/ohos_file_pick.dart';
 import 'companion_agent_phone_tools.dart' show companionPhoneWindow;
 import 'companion_voice_source.dart';
 
@@ -142,9 +143,15 @@ final companionVoiceSampleFolderProvider = Provider<Future<Directory> Function()
 /// Picks a recording: its bytes and, when the system says, its size. Null when cancelled.
 final companionVoicePickerProvider = Provider<Future<(Stream<List<int>>, int?)?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.pickFile(type: FileType.audio);
+    final picked = await pickFileInto(
+      () async => File(
+        '${(await getTemporaryDirectory()).path}/companion-voice-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+      type: FileType.audio,
+    );
     if (picked == null) return null;
-    return (picked.readAsByteStream(), picked.lengthSync());
+    // The caller keeps the bytes, so the copy stays for the cache to clear.
+    return (picked.file.openRead(), picked.size);
   },
 );
 
