@@ -18,14 +18,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'session_attention_state.dart' show drawerSeenProvider;
-import 'notify_state.dart';
 import 'sessions_state.dart';
 
 /// What one Host says about its conversations' read state.
@@ -76,7 +75,7 @@ class HostReadState {
 const Object _unchanged = Object();
 
 /// One controller per host; only the active one keeps a connection open.
-class HostReadController extends Notifier<HostReadState> {
+class HostReadController extends Notifier<HostReadState> with WidgetsBindingObserver {
   HostReadController(this.host);
 
   final HostRef host;
@@ -118,11 +117,9 @@ class HostReadController extends Notifier<HostReadState> {
       if (previous != null) acknowledge(previous);
       if (next != null) acknowledge(next);
     });
-    ref.listen(appForegroundProvider, (previous, next) {
-      if (!ref.mounted || ref.read(activeHostProvider) != host) return;
-      if (next && previous == false) _afterBaseline();
-    });
+    WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(this);
       _generation++;
       _follow?.cancel();
       _retry?.cancel();
@@ -132,6 +129,18 @@ class HostReadController extends Notifier<HostReadState> {
       unawaited(_attach(generation));
     }
     return _last;
+  }
+
+  /// Only a resumed app counts as "on screen": Home / lock screen can leave the
+  /// lifecycle at `inactive` on OHOS, which must not acknowledge a finished turn.
+  bool get _onScreen {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _afterBaseline();
   }
 
   bool _current(int generation) => ref.mounted && generation == _generation;
@@ -189,7 +198,7 @@ class HostReadController extends Notifier<HostReadState> {
         _last = state = state.copyWith(records: {...state.records, next.sessionId: next}, loaded: true);
         // A turn that ended while its conversation is on screen is read here.
         if (ref.read(currentSessionProvider) == next.sessionId &&
-            ref.read(appForegroundProvider)) {
+            _onScreen) {
           _ack(next.sessionId, next);
         }
     }
@@ -217,7 +226,7 @@ class HostReadController extends Notifier<HostReadState> {
   void _afterBaseline() {
     // Background turns must not be acknowledged: a red dot is the only cue
     // that something finished while the app was elsewhere.
-    if (!ref.read(appForegroundProvider)) return;
+    if (!_onScreen) return;
     // Only the host whose drawer is showing owns the local memory; another
     // host's baseline must not mark conversations of this one as seen.
     if (ref.read(activeHostProvider) == host) {
