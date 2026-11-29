@@ -5,13 +5,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/ohos_file_pick.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_dialog.dart';
 import '../common/brief_notice.dart';
@@ -19,10 +19,22 @@ import '../common/brief_notice.dart';
 /// Picks one or more files; an empty list when nothing was picked.
 final tavernChatPickerProvider = Provider<Future<List<TavernChatFile>> Function()>(
   (ref) =>
-      () async => [
-        for (final file in await FilePicker.pickFiles())
-          TavernChatFile(fileName: file.name, bytes: await file.readAsBytes()),
-      ],
+      () async {
+        final picked = await pickFilesInto(() => getTemporaryDirectory(), prefix: 'tavern-chat');
+        try {
+          return [
+            for (final file in picked) TavernChatFile(fileName: file.name, bytes: await file.file.readAsBytes()),
+          ];
+        } finally {
+          for (final file in picked) {
+            try {
+              await file.file.delete();
+            } on FileSystemException {
+              // Cache: the system clears it.
+            }
+          }
+        }
+      },
 );
 
 /// Reports failures from the picker or from reading its selected files.
