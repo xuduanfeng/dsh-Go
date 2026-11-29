@@ -11,18 +11,14 @@ import { ID, LIMITS, PKG, PROTOCOL, TONES, ICON } from "./limits.js";
 import { parseManifest, renderPlugin } from "./manifest.js";
 import {
   call, chars, cleanLine, compareSemver, deepEqual, errorText, isPlainObject, mergeApply, mergeDiff,
-  normalizeScope, sanitizeBanner, sanitizeNotes, scopeMatches, shortHash, toJson, truncateChars, withoutNulls,
+  normalizeScope, sanitizeNotes, scopeMatches, shortHash, toJson, truncateChars, withoutNulls,
 } from "./util.js";
 
 const TRACKER = Symbol.for("cordis.tracker");
 const SCAN_MAX_AGE_MS = 2000;
 const CHANGED_DEBOUNCE_MS = 300;
 const SELF = "dsh-go-bridge";
-/** Registrations made by the bridge itself: no plugin context owns them. */
-const BUILTIN_TOKEN = Symbol("builtin");
-/** Registration kinds that own a data feed (see feed()). */
-const FEED_KINDS = new Set(["panels", "strips", "notes", "banners"]);
-const REG_NAMES = { panels: "panel", strips: "strip", notes: "turnNote", banners: "banner", handlers: "on", media: "media", micro: "micro", capability: "onCapability" };
+const REG_NAMES = { panels: "panel", strips: "strip", notes: "turnNote", handlers: "on", media: "media", micro: "micro", capability: "onCapability" };
 
 /** Loader entry owning a fiber (walks up through `ctx.inject` sub-fibers). */
 export function entryOf(fiber) {
@@ -57,7 +53,7 @@ function nearestPackage(moduleUrl, expected) {
 
 export class NativeCore {
   /** @param ctx the bridge's context; @param limits effective limits; @param logger optional */
-  constructor(ctx, limits, version, builtins = []) {
+  constructor(ctx, limits, version) {
     this.ctx = ctx;
     this.limits = limits;
     this.version = version;
@@ -75,9 +71,7 @@ export class NativeCore {
     this.changedTimer = undefined;
     this.contribMemo = new Map();
     this.buckets = new Map();        // pkg -> {tokens, at, inflight}
-    this.builtinPlugins = new Map(); // pkg -> pseudo record for a bridge-owned contribution
     this.service = this.#createService();
-    for (const entry of builtins) this.#addBuiltin(entry);
   }
 
   // ---------------------------------------------------------------- discovery
@@ -202,37 +196,7 @@ export class NativeCore {
   }
 
   plugin(pkg) {
-    return this.scan().plugins.get(pkg) ?? this.builtinPlugins.get(pkg);
-  }
-
-  /**
-   * A contribution the bridge itself ships (parseManifest shape, no package on
-   * disk). Each surface binds only the ids it declared and the entry supplies,
-   * so a built-in may carry a banner, a strip, a panel and notes at once.
-   */
-  #addBuiltin(entry) {
-    const parsed = parseManifest(entry?.pkgJson, undefined);
-    if (!parsed.valid) return;
-    const rec = { pkg: parsed.pkg, uid: `builtin:${parsed.pkg}`, stamp: "builtin", parsed, dir: undefined, pkgJsonPath: undefined };
-    this.builtinPlugins.set(parsed.pkg, rec);
-    const bind = (surface, kind, defs) => {
-      if (defs === undefined) return;
-      for (const it of parsed.items[surface] ?? []) {
-        const def = defs[it.id];
-        if (def === undefined) continue;
-        // A strip / note holds { data }; a panel holds { view, data, actions }; a handler is the function.
-        const value = kind === "strips" || kind === "notes" ? (typeof def === "function" ? { data: def } : def) : def;
-        if (value === undefined) continue;
-        this.#add(parsed.pkg, kind, it.id, value, BUILTIN_TOKEN);
-      }
-    };
-    // `banner` (singular) is the original form: one card registered under its own id.
-    const banners = entry?.banners ?? (entry?.banner?.id === undefined ? undefined : { [entry.banner.id]: entry.banner });
-    bind("composer.banner", "banners", banners);
-    bind("composer.strip", "strips", entry?.strips);
-    bind("panels", "panels", entry?.panels);
-    bind("turn.note", "notes", entry?.notes);
-    for (const [id, handler] of Object.entries(entry?.handlers ?? {})) this.#add(parsed.pkg, "handlers", id, handler, BUILTIN_TOKEN);
+    return this.scan().plugins.get(pkg);
   }
 
   // ---------------------------------------------------------------- state
@@ -246,7 +210,6 @@ export class NativeCore {
       panels,
       strips: new Set(regs?.strips.keys() ?? []),
       notes: new Set(regs?.notes.keys() ?? []),
-      banners: new Set(regs?.banners.keys() ?? []),
       handlers: new Set(regs?.handlers.keys() ?? []),
       degraded: h?.degraded === true,
       runtimeIssues: [...(h?.issues.values() ?? [])],
@@ -269,10 +232,8 @@ export class NativeCore {
     const key = `${s.fingerprint}:${this.regsVersion}:${this.healthVersion}:${s.graphRev}\0${caps.key}`;
     const hit = this.contribMemo.get(key);
     if (hit) return hit;
-    const plugins = [
-      ...[...this.builtinPlugins.values()].map((rec) => renderPlugin(rec.parsed, caps, this.#liveOf(rec.pkg))),
-      ...[...s.plugins.values()].map((rec) => renderPlugin(rec.parsed, caps, this.#liveOf(rec.pkg))),
-    ].sort((a, b) => a.pkg.localeCompare(b.pkg));
+    const plugins = [...s.plugins.values()].sort((a, b) => a.pkg.localeCompare(b.pkg))
+      .map((rec) => renderPlugin(rec.parsed, caps, this.#liveOf(rec.pkg)));
     const body = { v: PROTOCOL, bridge: this.version, bootRev: s.graphRev, limits: this.limits, plugins };
     const rev = shortHash(JSON.stringify(body));
     const out = { v: PROTOCOL, bridge: this.version, rev, bootRev: s.graphRev, limits: this.limits, plugins };
@@ -301,7 +262,7 @@ export class NativeCore {
       const first = this.lastBroadcast === undefined;
       this.lastBroadcast = stateKey;
       // Ending feeds of plugins that disappeared.
-      for (const feed of [...this.feeds.values()]) if (!s.plugins.has(feed.pkg) && !this.builtinPlugins.has(feed.pkg)) feed.stop("not-found");
+      for (const feed of [...this.feeds.values()]) if (!s.plugins.has(feed.pkg)) feed.stop("not-found");
       if (first && this.changedListeners.size === 0) return;
       for (const l of this.changedListeners) {
         try {
@@ -414,13 +375,6 @@ export class NativeCore {
       const data = typeof def === "function" ? def : def?.data;
       if (typeof data !== "function") throw new TypeError(`dshGo.${REG_NAMES[kind]}: pass (scope, emit) => cancel or { data }`);
       value = { data };
-    } else if (kind === "banners") {
-      const data = typeof def === "function" ? def : def?.data;
-      if (typeof data !== "function") throw new TypeError("dshGo.banner: pass (scope, emit) => cancel or { data, actions }");
-      if (def?.actions !== undefined && (!isPlainObject(def.actions) || Object.values(def.actions).some((f) => typeof f !== "function"))) {
-        throw new TypeError("dshGo.banner: actions must map names to functions");
-      }
-      value = { data, actions: def?.actions };
     } else {
       if (typeof def !== "function") throw new TypeError(`dshGo.${REG_NAMES[kind]}: handler must be a function`);
       value = def;
@@ -435,25 +389,20 @@ export class NativeCore {
   #add(pkg, kind, id, def, token) {
     let regs = this.regs.get(pkg);
     if (regs === undefined) {
-      regs = { panels: new Map(), strips: new Map(), notes: new Map(), banners: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map() };
+      regs = { panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map() };
       this.regs.set(pkg, regs);
     }
     const count = Object.values(regs).reduce((n, entries) => n + entries.size, 0);
     if (count === 0) this.#resetHealth(pkg);
     const replaced = regs[kind].has(id);
     regs[kind].set(id, { def, token });
-    if (replaced && FEED_KINDS.has(kind)) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
-    // Built-ins never come from the loader, so looking them up through scan()
-    // would resolve an unrelated plugin source just to read their own manifest.
-    const rec = token === BUILTIN_TOKEN ? this.builtinPlugins.get(pkg) : this.plugin(pkg);
+    if (replaced && (kind === "panels" || kind === "strips" || kind === "notes")) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
+    const rec = this.plugin(pkg);
     const declared = rec?.parsed.ids.get(id);
     const ok = kind === "capability" ? (rec?.parsed.capabilities?.length ?? 0) > 0
       : kind === "media" || kind === "micro" ? declared === kind
       : kind === "handlers" ? declared !== undefined
-      : kind === "panels" ? declared === "panels"
-      : kind === "notes" ? declared === "turn.note"
-      : kind === "banners" ? declared === "composer.banner"
-      : declared === "composer.strip";
+      : kind === "panels" ? declared === "panels" : kind === "notes" ? declared === "turn.note" : declared === "composer.strip";
     if (!ok) {
       const what = kind === "capability" ? "onCapability() needs dshGo.capabilities" : `${REG_NAMES[kind]}("${id}") is not declared in dshGo.contributes`;
       this.runtimeIssue(pkg, `undeclared:${kind}:${id}`, { path: `/runtime/${id}`, code: "undeclared", severity: "warn", message: `${what}; ignored` });
@@ -467,7 +416,7 @@ export class NativeCore {
     const regs = this.regs.get(pkg);
     if (regs?.[kind].get(id)?.token !== token) return;
     regs[kind].delete(id);
-    if (FEED_KINDS.has(kind)) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
+    if (kind === "panels" || kind === "strips" || kind === "notes") for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
     this.regsVersion++;
     this.capabilityChanged?.();
     this.#scheduleChanged();
@@ -493,7 +442,6 @@ export class NativeCore {
       panel(id, def) { return core.#register(this?.ctx, "panels", id, def); },
       strip(id, def) { return core.#register(this?.ctx, "strips", id, def); },
       turnNote(id, def) { return core.#register(this?.ctx, "notes", id, def); },
-      banner(id, def) { return core.#register(this?.ctx, "banners", id, def); },
       media(id, handler) { return core.#register(this?.ctx, "media", id, handler); },
       micro(id, def) { return core.#register(this?.ctx, "micro", id, def); },
       onCapability(handler) { return core.#register(this?.ctx, "capability", "events", handler); },
@@ -522,7 +470,7 @@ export class NativeCore {
       if (idle.length === 0) return undefined;
       idle[0].stop();
     }
-    const reg = this.registration(pkg, kind === "strip" ? "strips" : kind === "note" ? "notes" : kind === "banner" ? "banners" : "panels", id);
+    const reg = this.registration(pkg, kind === "strip" ? "strips" : kind === "note" ? "notes" : "panels", id);
     feed = new Feed(this, key, pkg, id, kind, scope.scope, reg?.def.data, typeof locale === "string" ? locale : "");
     this.feeds.set(key, feed);
     feed.start();
@@ -623,9 +571,6 @@ export class Feed {
     } else if (this.kind === "note") {
       value = sanitizeNotes(d);
       if (value === undefined) return this.core.violation(this.pkg, "bad-data", `turnNote(${this.id}) emitted a non-object`);
-    } else if (this.kind === "banner") {
-      value = sanitizeBanner(d);
-      if (value === undefined) return this.core.violation(this.pkg, "bad-data", `banner(${this.id}) emitted a malformed card`);
     } else {
       if (d !== null && !isPlainObject(d)) return this.core.violation(this.pkg, "bad-data", `data(${this.id}) emitted a non-object`);
       const json = toJson(d);
