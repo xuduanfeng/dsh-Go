@@ -24,7 +24,7 @@
 > 上游为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go)。本仓在其基础上移植 HarmonyOS / OpenHarmony（API 26+，oh-flutter 3.47.9-ohos），Android 版保持可用。
 > - **下载**：[Releases](https://github.com/xuduanfeng/dsh-Go/releases) —— 当前 HAP 为 unsigned，需自行签名（见 [app/ohos/README.md](app/ohos/README.md) 的「签名」小节）
 > - **构建**：[app/ohos/README.md](app/ohos/README.md)
-> - **与上游的差异**：[compare](https://github.com/ccch1mneyyy/dsh-Go/compare/main...xuduanfeng:dsh-Go:main)
+> - **与上游的差异**：[compare](https://github.com/ccch1mneyyy/dsh-Go/compare/main...xuduanfeng:dsh-Go:main) · [改动清单](app/ohos/CHANGES-FROM-UPSTREAM.md)
 > - **非官方构建**：与上游团队无关；许可证 AGPL-3.0，源码即本仓。
 
 <p align="center">
