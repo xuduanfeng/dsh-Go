@@ -2,6 +2,8 @@
 
 本目录是 dsh-Go 的 HarmonyOS / OpenHarmony 壳工程（oh-flutter + ArkTS）。它与 `runtime/ohos/`（原生运行时、libnode、打包脚本）和 `tooling/ohos/`（构建、签名、审计脚本）配合使用；Android 构建不读这里。
 
+本仓与上游 dsh-Go 的结构性差异（新增哪些目录、改了哪些核心文件、rebase 时保留什么）见 [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md)。
+
 ## 构建链路总览
 
 从改代码到装上手机一共七个环节。**只有 Dart AOT 必须在 macOS 上做**（GitHub Actions 的 macos runner），其余环节在 Linux 或 Windows 上都能完成。
