@@ -24,7 +24,7 @@
 > Upstream: [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go). This fork adds HarmonyOS / OpenHarmony support (API 26+, oh-flutter 3.47.9-ohos); the Android build stays available.
 > - **Download**: [Releases](https://github.com/xuduanfeng/dsh-Go/releases) — the HAP is **unsigned**; sign it yourself (see the "Signing" section in [app/ohos/README.md](app/ohos/README.md))
 > - **Build**: [app/ohos/README.md](app/ohos/README.md)
-> - **Diff from upstream**: [compare](https://github.com/ccch1mneyyy/dsh-Go/compare/main...xuduanfeng:dsh-Go:main)
+> - **Diff from upstream**: [compare](https://github.com/ccch1mneyyy/dsh-Go/compare/main...xuduanfeng:dsh-Go:main) · [what changed](app/ohos/CHANGES-FROM-UPSTREAM.md)
 > - **Unofficial build**: not affiliated with the upstream team; AGPL-3.0, full source in this repo.
 
 <p align="center">
