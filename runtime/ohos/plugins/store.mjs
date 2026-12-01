@@ -236,7 +236,8 @@ function validateJournal(record) {
     || record.files.length !== files.length || new Set(record.files.map(item => item.name)).size !== files.length
     || record.files.some(item => !files.includes(item.name) || item.bytes !== null && typeof item.bytes !== 'string')
     || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string')
-      || item.legacyLink !== undefined && typeof item.legacyLink !== 'string')
+      || item.legacyLink !== undefined && typeof item.legacyLink !== 'string'
+      || item.trashed !== undefined && typeof item.trashed !== 'string')
     || record.created.some(name => !generationName.test(name))
     || record.schema === 2 && record.packages !== null && typeof record.packages !== 'string'
     || record.rollbackId !== undefined && (record.schema !== 2 || typeof record.rollbackId !== 'string' || !rollbackId.test(record.rollbackId)))
@@ -281,6 +282,11 @@ function restore(dir, root, record) {
     if (!item.legacyLink) continue;
     const path = linkPath(dir, item.name);
     if (!stat(path)) { symlinkSync(item.legacyLink, path); syncDirectory(join(dir, 'node_modules')); }
+  }
+  for (const item of record.links) {
+    if (!item.trashed) continue;
+    const path = linkPath(dir, item.name), trash = join(root, item.trashed);
+    if (!stat(path) && stat(trash)) { renameSync(trash, path); syncDirectory(join(dir, 'node_modules')); }
   }
 }
 
@@ -392,14 +398,26 @@ export function beginTransaction(dir) {
       const existing = stat(targetPath);
       const packages = readPackages(dir, root);
       if (existing) {
-        // 删除时允许摘掉 link: 安装留下的符号链接：这类目录由 file: 依赖挂入，
-        // 不在 active.json 里；一律拒绝会让这类插件永远无法卸载。
-        if (destination !== null || !existing.isSymbolicLink())
+        // 删除时允许摘掉「非本安装器管理」的目录：link:/file: 安装的插件由 profile
+        // 的 dependencies 指向仓库外目录，在鸿蒙上可能被复制成实体目录而非符号链接。
+        const manifest = (() => { try { return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); } catch { return null; } })();
+        const dependency = manifest?.dependencies?.[name];
+        const local = typeof dependency === 'string' &&
+          (dependency.startsWith('link:') || dependency.startsWith('file:') || dependency.startsWith('.'));
+        if (destination !== null || !(existing.isSymbolicLink() || local))
           throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
-        const item = { name, before: packages[name] ?? null, after: null, legacyLink: readlinkSync(targetPath) };
+        const item = { name, before: packages[name] ?? null, after: null };
+        if (existing.isSymbolicLink()) {
+          item.legacyLink = readlinkSync(targetPath);
+          unlinkSync(targetPath);
+        } else {
+          const trash = join(root, 'removed', randomUUID().replaceAll('-', ''));
+          mkdirSync(dirname(trash), { recursive: true, mode: 0o700 });
+          renameSync(targetPath, trash);
+          item.trashed = relative(root, trash);
+        }
         record.links.push(item);
         save();
-        unlinkSync(targetPath);
         syncDirectory(join(dir, 'node_modules'));
         delete packages[name];
         writePackages(root, packages);
@@ -436,6 +454,10 @@ export function beginTransaction(dir) {
           }
           syncDirectory(dir);
           record.phase = 'committed'; save();
+          // 提交后丢弃卸载时暂存的实体目录副本。
+          for (const item of record.links) {
+            if (item.trashed) try { rmSync(join(root, item.trashed), { recursive: true, force: true }); } catch {}
+          }
           // The commit is durable. Cleanup failure must not make the manager
           // report a failed install and reconcile the previous live profile.
           try { cleanupRollback(root, record); removeFile(path); }
