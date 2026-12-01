@@ -404,7 +404,10 @@ export function beginTransaction(dir) {
         const dependency = manifest?.dependencies?.[name];
         const local = typeof dependency === 'string' &&
           (dependency.startsWith('link:') || dependency.startsWith('file:') || dependency.startsWith('.'));
-        if (destination !== null || !(existing.isSymbolicLink() || local))
+        // registry 装的插件由本安装器登记在 packages（active.json）里，删除时应放行：
+        // 依赖串是版本号、实体是普通目录，都不影响它是「本安装器管理的包」这一事实。
+        const managed = Object.prototype.hasOwnProperty.call(packages, name);
+        if (destination !== null || !(existing.isSymbolicLink() || local || managed))
           throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
         const item = { name, before: packages[name] ?? null, after: null };
         if (existing.isSymbolicLink()) {
@@ -434,6 +437,15 @@ export function beginTransaction(dir) {
       if (target === null) delete packages[name];
       else Object.defineProperty(packages, name, { value: target, enumerable: true, configurable: true });
       writePackages(root, packages);
+      // 同步落一份 node_modules 链接：重装 HAP 只重建 runtime、保留 profiles/web；
+      // 缺实体链接时一旦 resolution 的 store 映射失配就是 ERR_MODULE_NOT_FOUND。
+      if (target !== null) {
+        const path = linkPath(dir, name);
+        if (!stat(path)) {
+          symlinkSync(relative(dirname(path), packageTarget(dir, target)), path);
+          syncDirectory(join(dir, 'node_modules'));
+        }
+      }
     },
     writeManifest(manifest) { writeAtomic(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`); },
     rollbackAttempt() {
