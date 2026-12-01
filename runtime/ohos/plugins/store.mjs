@@ -1,7 +1,7 @@
 import {
   closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync,
   openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync,
-  unlinkSync, writeFileSync,
+  symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -235,7 +235,8 @@ function validateJournal(record) {
     || !Array.isArray(record.files) || !Array.isArray(record.links) || !Array.isArray(record.created)
     || record.files.length !== files.length || new Set(record.files.map(item => item.name)).size !== files.length
     || record.files.some(item => !files.includes(item.name) || item.bytes !== null && typeof item.bytes !== 'string')
-    || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string'))
+    || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string')
+      || item.legacyLink !== undefined && typeof item.legacyLink !== 'string')
     || record.created.some(name => !generationName.test(name))
     || record.schema === 2 && record.packages !== null && typeof record.packages !== 'string'
     || record.rollbackId !== undefined && (record.schema !== 2 || typeof record.rollbackId !== 'string' || !rollbackId.test(record.rollbackId)))
@@ -275,6 +276,12 @@ function restore(dir, root, record) {
   }
   if (existsSync(join(root, 'generations'))) syncDirectory(join(root, 'generations'));
   for (const item of record.files) restoreFile(join(dir, item.name), item.bytes, root, record, item.name);
+  // 回滚：把本次摘掉的 link 符号链接按原目标放回（位置仍空着才放）。
+  for (const item of record.links) {
+    if (!item.legacyLink) continue;
+    const path = linkPath(dir, item.name);
+    if (!stat(path)) { symlinkSync(item.legacyLink, path); syncDirectory(join(dir, 'node_modules')); }
+  }
 }
 
 // Called before profile configuration is read. A live operation may itself cause
@@ -382,8 +389,22 @@ export function beginTransaction(dir) {
     publish(name, destination) {
       if (record.links.some(item => item.name === name)) throw failure('同一次安装尝试不能重复发布同名插件');
       const targetPath = linkPath(dir, name);
-      if (stat(targetPath)) throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
+      const existing = stat(targetPath);
       const packages = readPackages(dir, root);
+      if (existing) {
+        // 删除时允许摘掉 link: 安装留下的符号链接：这类目录由 file: 依赖挂入，
+        // 不在 active.json 里；一律拒绝会让这类插件永远无法卸载。
+        if (destination !== null || !existing.isSymbolicLink())
+          throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
+        const item = { name, before: packages[name] ?? null, after: null, legacyLink: readlinkSync(targetPath) };
+        record.links.push(item);
+        save();
+        unlinkSync(targetPath);
+        syncDirectory(join(dir, 'node_modules'));
+        delete packages[name];
+        writePackages(root, packages);
+        return;
+      }
       const target = destination === null ? null : relative(join(root, 'generations'), destination);
       if (target !== null) {
         const absolute = packageTarget(dir, target);
