@@ -204,7 +204,7 @@ export async function runProfileOperation(context, args, options) {
     const controlled = /^ERR_(?:OHOS_PLUGIN_|PNPM_)/.test(error.code ?? '');
     const message = controlled ? `${error.code}: ${error.message}` :
       timedOut ? 'ERR_PNPM_META_FETCH_FAIL: Package operation timed out' :
-      error.name === 'AbortError' ? 'Package operation cancelled' : `Package operation failed (${error.code ?? 'invalid-data'})`;
+      error.name === 'AbortError' ? 'Package operation cancelled' : `Package operation failed (${error.code ?? 'invalid-data'})${error.syscall || error.path ? ` [${error.syscall ?? '?'} ${error.path ?? '?'}]` : ''}`;
     await emit(message + '\n', 'stderr');
     return { exitCode: 1, output: output.toString('utf8'), truncated, logPath, ...(timedOut ? { timedOut: true } : {}) };
   } finally { await log.close(); }

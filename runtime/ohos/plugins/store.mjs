@@ -1,7 +1,7 @@
 import {
   closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync,
   openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync,
-  symlinkSync, unlinkSync, writeFileSync,
+  symlinkSync, unlinkSync, writeFileSync, cpSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -281,7 +281,7 @@ function restore(dir, root, record) {
   for (const item of record.links) {
     if (!item.legacyLink) continue;
     const path = linkPath(dir, item.name);
-    if (!stat(path)) { symlinkSync(item.legacyLink, path); syncDirectory(join(dir, 'node_modules')); }
+    if (!stat(path)) { cpSync(item.legacyLink, path, { recursive: true }); syncDirectory(join(dir, 'node_modules')); }
   }
   for (const item of record.links) {
     if (!item.trashed) continue;
@@ -442,7 +442,7 @@ export function beginTransaction(dir) {
       if (target !== null) {
         const path = linkPath(dir, name);
         if (!stat(path)) {
-          symlinkSync(relative(dirname(path), packageTarget(dir, target)), path);
+          cpSync(packageTarget(dir, target), path, { recursive: true });
           syncDirectory(join(dir, 'node_modules'));
         }
       }
