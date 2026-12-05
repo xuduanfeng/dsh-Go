@@ -1,5 +1,6 @@
 // Node-stop Linux tests do not replace real OH NAPI lifecycle verification.
 import hilog from '@ohos.hilog';
+import { ensurePluginLinks } from './PluginLinks';
 import common from '@ohos.app.ability.common';
 import util from '@ohos.util';
 import connection from '@ohos.net.connection';
@@ -762,6 +763,7 @@ export class RuntimeController {
       this.attempt = attempt;
       this.checkRecovery();
       if (this.startCancelled) throw new RuntimeChannelError('ohos_start_cancelled', '启动已取消。');
+      ensurePluginLinks(dshHome + '/profiles/web');
       host.start(options);
       this.traceStart('node started');
       this.bindOwner();

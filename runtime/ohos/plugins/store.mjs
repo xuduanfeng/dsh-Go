@@ -1,7 +1,7 @@
 import {
   closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync,
   openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync,
-  unlinkSync, writeFileSync,
+  symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -235,7 +235,9 @@ function validateJournal(record) {
     || !Array.isArray(record.files) || !Array.isArray(record.links) || !Array.isArray(record.created)
     || record.files.length !== files.length || new Set(record.files.map(item => item.name)).size !== files.length
     || record.files.some(item => !files.includes(item.name) || item.bytes !== null && typeof item.bytes !== 'string')
-    || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string'))
+    || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string')
+      || item.legacyLink !== undefined && typeof item.legacyLink !== 'string'
+      || item.trashed !== undefined && typeof item.trashed !== 'string')
     || record.created.some(name => !generationName.test(name))
     || record.schema === 2 && record.packages !== null && typeof record.packages !== 'string'
     || record.rollbackId !== undefined && (record.schema !== 2 || typeof record.rollbackId !== 'string' || !rollbackId.test(record.rollbackId)))
@@ -275,6 +277,17 @@ function restore(dir, root, record) {
   }
   if (existsSync(join(root, 'generations'))) syncDirectory(join(root, 'generations'));
   for (const item of record.files) restoreFile(join(dir, item.name), item.bytes, root, record, item.name);
+  // 回滚：把本次摘掉的 link 符号链接按原目标放回（位置仍空着才放）。
+  for (const item of record.links) {
+    if (!item.legacyLink) continue;
+    const path = linkPath(dir, item.name);
+    if (!stat(path)) { symlinkSync(item.legacyLink, path); syncDirectory(join(dir, 'node_modules')); }
+  }
+  for (const item of record.links) {
+    if (!item.trashed) continue;
+    const path = linkPath(dir, item.name), trash = join(root, item.trashed);
+    if (!stat(path) && stat(trash)) { renameSync(trash, path); syncDirectory(join(dir, 'node_modules')); }
+  }
 }
 
 // Called before profile configuration is read. A live operation may itself cause
@@ -382,8 +395,37 @@ export function beginTransaction(dir) {
     publish(name, destination) {
       if (record.links.some(item => item.name === name)) throw failure('同一次安装尝试不能重复发布同名插件');
       const targetPath = linkPath(dir, name);
-      if (stat(targetPath)) throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
+      const existing = stat(targetPath);
       const packages = readPackages(dir, root);
+      if (existing) {
+        // 删除时允许摘掉「非本安装器管理」的目录：link:/file: 安装的插件由 profile
+        // 的 dependencies 指向仓库外目录，在鸿蒙上可能被复制成实体目录而非符号链接。
+        const manifest = (() => { try { return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); } catch { return null; } })();
+        const dependency = manifest?.dependencies?.[name];
+        const local = typeof dependency === 'string' &&
+          (dependency.startsWith('link:') || dependency.startsWith('file:') || dependency.startsWith('.'));
+        // registry 装的插件由本安装器登记在 packages（active.json）里，删除时应放行：
+        // 依赖串是版本号、实体是普通目录，都不影响它是「本安装器管理的包」这一事实。
+        const managed = Object.prototype.hasOwnProperty.call(packages, name);
+        if (destination !== null || !(existing.isSymbolicLink() || local || managed))
+          throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
+        const item = { name, before: packages[name] ?? null, after: null };
+        if (existing.isSymbolicLink()) {
+          item.legacyLink = readlinkSync(targetPath);
+          unlinkSync(targetPath);
+        } else {
+          const trash = join(root, 'removed', randomUUID().replaceAll('-', ''));
+          mkdirSync(dirname(trash), { recursive: true, mode: 0o700 });
+          renameSync(targetPath, trash);
+          item.trashed = relative(root, trash);
+        }
+        record.links.push(item);
+        save();
+        syncDirectory(join(dir, 'node_modules'));
+        delete packages[name];
+        writePackages(root, packages);
+        return;
+      }
       const target = destination === null ? null : relative(join(root, 'generations'), destination);
       if (target !== null) {
         const absolute = packageTarget(dir, target);
@@ -395,6 +437,15 @@ export function beginTransaction(dir) {
       if (target === null) delete packages[name];
       else Object.defineProperty(packages, name, { value: target, enumerable: true, configurable: true });
       writePackages(root, packages);
+      // 同步落一份 node_modules 链接：重装 HAP 只重建 runtime、保留 profiles/web；
+      // 缺实体链接时一旦 resolution 的 store 映射失配就是 ERR_MODULE_NOT_FOUND。
+      if (target !== null) {
+        const path = linkPath(dir, name);
+        if (!stat(path)) {
+          symlinkSync(relative(dirname(path), packageTarget(dir, target)), path);
+          syncDirectory(join(dir, 'node_modules'));
+        }
+      }
     },
     writeManifest(manifest) { writeAtomic(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`); },
     rollbackAttempt() {
@@ -415,6 +466,10 @@ export function beginTransaction(dir) {
           }
           syncDirectory(dir);
           record.phase = 'committed'; save();
+          // 提交后丢弃卸载时暂存的实体目录副本。
+          for (const item of record.links) {
+            if (item.trashed) try { rmSync(join(root, item.trashed), { recursive: true, force: true }); } catch {}
+          }
           // The commit is durable. Cleanup failure must not make the manager
           // report a failed install and reconcile the previous live profile.
           try { cleanupRollback(root, record); removeFile(path); }

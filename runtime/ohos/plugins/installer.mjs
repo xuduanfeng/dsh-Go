@@ -134,7 +134,13 @@ export async function runProfileOperation(context, args, options) {
       if (spec !== parsed.name) throw registryError('Removal requires a package name');
       tx.publish(parsed.name, null);
       delete dependencies[parsed.name];
-      tx.writeManifest({ ...manifest, dependencies });
+      // 同时从 dsh.profile.bundles 摘掉：只删 dependencies 会留下指向不存在包的条目。
+      const previousBundles = Array.isArray(manifest.dsh?.profile?.bundles) ? manifest.dsh.profile.bundles : null;
+      const bundles = previousBundles ? previousBundles.filter(bundle => bundle !== parsed.name) : null;
+      const next = bundles && bundles.length !== previousBundles.length
+        ? { ...manifest, dependencies, dsh: { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles } } }
+        : { ...manifest, dependencies };
+      tx.writeManifest(next);
       await emit(`Removed ${parsed.name}; previous files retained until a future process.\n`, 'stdout');
     } else {
       const client = createRegistry({ registry, fetchImpl: options.fetchImpl,
