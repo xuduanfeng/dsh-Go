@@ -198,6 +198,12 @@ export async function runProfileOperation(context, args, options) {
     }
     return { exitCode: 0, output: output.toString('utf8'), truncated, logPath };
   } catch (error) {
+    const probe = globalThis[Symbol.for('dsh.go.ohos.linkProbe')];
+    probe?.('plugins.install.failed', {
+      code: error.code ?? null, syscall: error.syscall ?? null,
+      path: error.path ?? null, dest: error.dest ?? null,
+      frame: String(error.stack ?? '').split('\n')[1]?.trim() ?? null,
+    });
     // Restore before returning a retryable network failure to the manager.
     tx.rollbackAttempt();
     timedOut = error.name === 'TimeoutError';

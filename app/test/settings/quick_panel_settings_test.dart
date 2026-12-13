@@ -24,7 +24,8 @@ Future<void> _pump(WidgetTester tester) => engine.pumpPage(
   tester,
   const InterfacePage(),
   overrides: engine.engineOverrides(DshClient.withCarrier(engine.FakeSettingsHost())),
-  height: 1600,
+  // Tall enough for the rows under 精简模式 to be built.
+  height: 2200,
 );
 
 ProviderContainer _container(WidgetTester tester) =>
@@ -37,6 +38,11 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 Future<void> _openSheet(WidgetTester tester) async {
+  // At 320 dp and 1.3× text the row is below what the list has built yet.
+  final page = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down);
+  await tester.scrollUntilVisible(find.byKey(_itemsRow), 200, scrollable: page.first);
+  await tester.ensureVisible(find.byKey(_itemsRow));
+  await tester.pump();
   await tester.tap(find.byKey(_itemsRow));
   await _settle(tester);
   expect(find.byType(QuickPanelItemsSheet), findsOneWidget);

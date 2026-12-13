@@ -4,6 +4,7 @@ import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/state/read_list_identity.dart';
+import 'package:dsh_app/ui/plugins/market_disclaimer.dart';
 import 'package:dsh_app/ui/plugins/plugin_detail_sheet.dart';
 import 'package:dsh_app/ui/plugins/market_tab.dart';
 import 'package:dsh_app/ui/plugins/plugin_widgets.dart';
@@ -51,15 +52,19 @@ void main() {
         testApp(
           const PluginsScreen(initialTab: PluginsTab.market),
           overrides: [
+            marketDisclaimerProvider.overrideWithBuild((ref, notifier) => true),
             activeHostProvider.overrideWith(FixedHost.new),
             switchConnectionProvider.overrideWith(() => SwitchConnection(host)),
             activeConnectionProvider.overrideWith((ref) => ref.watch(switchConnectionProvider)),
             readListIdentityProvider.overrideWithValue(null),
             localSafeModeProvider.overrideWithValue(false),
+            officialMarketFetcherProvider.overrideWithValue(() async => emptyOfficialMarket),
             marketIndexFetcherProvider.overrideWithValue((url) async => parseMarketIndex(sampleIndex, url)),
           ],
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('社区目录'));
       await tester.pumpAndSettle();
       final container = ProviderScope.containerOf(tester.element(find.byType(PluginsScreen)));
       await tester.tap(

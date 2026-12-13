@@ -615,12 +615,20 @@ class _MarkdownImageState extends ConsumerState<MarkdownImage> {
                   snapshotImage: state._turn != null,
                 ),
             ];
-      Navigator.of(context).push(
-        ArtifactPreviewPage.route(
-          sessionId: sessionId,
-          artifact: Artifact(path: path, origin: ArtifactOrigin.linked, turn: _turn ?? 0, snapshotImage: _turn != null),
-          gallery: artifacts,
-          initial: initial < 0 ? 0 : initial,
+      unawaited(
+        openPreview(
+          context,
+          ArtifactPreviewPage(
+            sessionId: sessionId,
+            artifact: Artifact(
+              path: path,
+              origin: ArtifactOrigin.linked,
+              turn: _turn ?? 0,
+              snapshotImage: _turn != null,
+            ),
+            gallery: artifacts,
+            initial: initial < 0 ? 0 : initial,
+          ),
         ),
       );
       return;
@@ -630,15 +638,18 @@ class _MarkdownImageState extends ConsumerState<MarkdownImage> {
           .where((state) => state._source is! WorkspaceImageSource || state._engineUrl != null)
           .toList();
       final initial = group.indexOf(this);
-      Navigator.of(context).push(
-        ImageViewerPage.galleryRoute(
-          images: initial < 0
-              ? [ViewerImage(name: imageDisplayName(widget.url), image: image)]
-              : [
-                  for (final state in group)
-                    ViewerImage(name: imageDisplayName(state.widget.url), image: state._galleryImage!),
-                ],
-          initial: initial < 0 ? 0 : initial,
+      unawaited(
+        openPreview(
+          context,
+          ImageViewerPage.gallery(
+            images: initial < 0
+                ? [ViewerImage(name: imageDisplayName(widget.url), image: image)]
+                : [
+                    for (final state in group)
+                      ViewerImage(name: imageDisplayName(state.widget.url), image: state._galleryImage!),
+                  ],
+            initial: initial < 0 ? 0 : initial,
+          ),
         ),
       );
     }
@@ -895,6 +906,7 @@ class _ImagePlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     final known = size ?? hint;
     final aspect = known == null || known.height <= 0 ? 4 / 3 : known.width / known.height;
     return ConstrainedBox(
@@ -906,10 +918,13 @@ class _ImagePlaceholder extends StatelessWidget {
         aspectRatio: aspect,
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: dsh.codeWellBg,
+            color: hasWallpaper ? dsh.codeWellBg.withValues(alpha: 0.72) : dsh.codeWellBg,
             shape: RoundedSuperellipseBorder(
               borderRadius: AppShape.radiusMd,
-              side: BorderSide(color: dsh.codeWellBorder, width: 0.5),
+              side: BorderSide(
+                color: hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+                width: 0.5,
+              ),
             ),
           ),
           child: Center(child: Icon(AppIcons.image, size: 22, color: dsh.textTertiary)),
@@ -935,13 +950,17 @@ class _ImageError extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     final text = theme.textTheme.bodyMedium;
     Widget tile = DecoratedBox(
       decoration: ShapeDecoration(
-        color: dsh.codeWellBg,
+        color: hasWallpaper ? dsh.codeWellBg.withValues(alpha: 0.72) : dsh.codeWellBg,
         shape: RoundedSuperellipseBorder(
           borderRadius: AppShape.radiusMd,
-          side: BorderSide(color: dsh.codeWellBorder, width: 0.5),
+          side: BorderSide(
+            color: hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+            width: 0.5,
+          ),
         ),
       ),
       child: Padding(

@@ -1,5 +1,4 @@
-// The packs one scope uses (STAGE3-APP-INTEGRATION §4, §6): global, a
-// character or a chat. Changes gather here — add, turn off, order, pick a
+// The packs one scope uses: global, a character or a chat. Changes gather here — add, turn off, order, pick a
 // version, map its characters, remove — and 保存 adopts them in one batch
 // against the snapshot they were made on. 预览 composes them without saving.
 
@@ -10,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_packs.dart';
 import '../../tavern/tavern_provider.dart';
@@ -440,7 +440,7 @@ class _TavernPackBindingsPageState extends ConsumerState<TavernPackBindingsPage>
             : Switch(
                 key: ValueKey('tavern-pack-binding-on-${row.id}'),
                 value: row.enabled,
-                onChanged: _busy ? null : (value) => _edit(() => row.enabled = value),
+                onChanged: feelToggle(_busy ? null : (value) => _edit(() => row.enabled = value)),
               ),
         chevron: false,
         onTap: _busy ? null : () => unawaited(_rowActions(row, installed)),

@@ -1,4 +1,4 @@
-// 未经 HarmonyOS SDK 编译、未在真机核实。Node 停止的 Linux 证据不替代 OH NAPI 验证。
+// Node-stop Linux tests do not replace real OH NAPI lifecycle verification.
 import hilog from '@ohos.hilog';
 import { ensurePluginLinks } from './PluginLinks';
 import common from '@ohos.app.ability.common';
@@ -67,6 +67,7 @@ export class RuntimeController {
   private static shared: RuntimeController | null = null;
   private static foreground: boolean = false;
   private static ability: UIAbility | null = null;
+  private static voiceCallAbilities: WeakSet<object> = new WeakSet<object>();
   readonly paths: RuntimePaths;
   readonly managedSkills: ManagedSkillService;
   private context: common.Context;
@@ -143,10 +144,19 @@ export class RuntimeController {
   }
 
   static onDestroy(ability: UIAbility): void {
+    RuntimeController.voiceCallAbilities.delete(ability);
     if (RuntimeController.ability !== ability) return;
     RuntimeController.foreground = false; RuntimeController.ability = null;
     RuntimeController.shared?.retireOwner();
     RuntimeController.shared?.lifecycle.observe(false);
+    RuntimeController.shared?.startPolling();
+  }
+
+  static setVoiceCallBackground(ability: object, active: boolean): void {
+    if (active) RuntimeController.voiceCallAbilities.add(ability);
+    else RuntimeController.voiceCallAbilities.delete(ability);
+    if (RuntimeController.ability !== ability) return;
+    RuntimeController.shared?.taskOwner?.setVoiceCallActive(active);
     RuntimeController.shared?.startPolling();
   }
 
@@ -209,6 +219,7 @@ export class RuntimeController {
     this.taskOwner = new TransientTaskOwner(host, RuntimeController.foreground,
       (): void => this.lifecycle.observe(RuntimeController.foreground), RuntimeController.ability.context);
     this.taskOwner.setTaskEnabled(this.taskEnabled);
+    this.taskOwner.setVoiceCallActive(RuntimeController.voiceCallAbilities.has(RuntimeController.ability));
   }
 
   private retireOwner(): void {
@@ -698,7 +709,7 @@ export class RuntimeController {
 
   async start(env: Map<string, Object> | null, phoneStorage: boolean, mode: string | null, visualReplies: boolean): Promise<void> {
     validateStartOptions(phoneStorage, mode);
-    const environment = validateEnvironment(env);
+    const environment = validateEnvironment(env); environment["DSH_LINK_PROBE"] = "1";
     const native = nativeHostState();
     if (this.pending === 'start') return;
     if (this.pending !== null) throw new RuntimeChannelError('start_busy', '运行时正在安装。');
@@ -721,7 +732,8 @@ export class RuntimeController {
       const dshHome = this.paths.dshHome;
       const workspace = this.paths.workspace;
       const cache = this.context.cacheDir + '/dsh-runtime';
-      await this.storage.ensureDirectory(dshHome);
+      // The attachment store stops its own directory sync at HOME once Node starts.
+      await this.storage.ensureDirectory(dshHome, true);
       await this.storage.ensureDirectory(this.paths.agentsHome);
       await this.storage.ensureDirectory(this.paths.outputs);
       await this.storage.ensureDirectory(this.paths.linuxDirectory);
@@ -764,6 +776,7 @@ export class RuntimeController {
       }
       if (!(error instanceof RuntimeChannelError && error.code === 'ohos_start_cancelled')) {
         this.lastError = error instanceof RuntimeChannelError ? error.message : '本机引擎启动失败，请检查随包原生库和运行时。';
+        console.error('[DSH-START] ' + String(this.lastError) + ' | ' + String(error) + ' | ' + String((error as Error)?.message));
       }
       throw error as Error;
     } finally {

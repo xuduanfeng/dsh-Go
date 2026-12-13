@@ -1,15 +1,15 @@
-// 掷骰 (docs/design/roleplay-ui.md §6, §11): pick the dice, roll, and put
+// 掷骰 (docs/design/roleplay.md): pick the dice, roll, and put
 // what came up into the composer. The number tumbles a moment before it
 // settles (not with reduced motion), with a light tap when it does.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_dice.dart';
 import '../../tavern/tavern_preview.dart';
@@ -39,8 +39,7 @@ String tavernRollLine(L10n l10n, TavernRoll roll) =>
 class TavernDiceSheet extends ConsumerStatefulWidget {
   const TavernDiceSheet({super.key, this.chatId});
 
-  /// The chat the roll is for: the engine rolls it (STAGE1-APP-INTEGRATION
-  /// §4). None, or the preview: rolled here, as before.
+  /// The chat the roll is for: the engine rolls it; null or preview rolls locally.
   final String? chatId;
 
   /// How long the number tumbles before it settles.
@@ -123,7 +122,7 @@ class _TavernDiceSheetState extends ConsumerState<TavernDiceSheet> {
         _roll = roll;
         _shown = '${roll.total}';
       });
-      unawaited(HapticFeedback.lightImpact());
+      Feel.tap();
     }
 
     if (AppMotion.reduced(context)) {
@@ -213,7 +212,7 @@ class _TavernDiceSheetState extends ConsumerState<TavernDiceSheet> {
       _roll = landed;
       _shown = landed == null ? null : '${landed.total}';
     });
-    if (landed != null) unawaited(HapticFeedback.lightImpact());
+    if (landed != null) Feel.tap();
   }
 
   /// 放弃这次: the roll not settled is let go; its result, whatever it was,

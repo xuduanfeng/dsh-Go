@@ -1,5 +1,4 @@
-// 资源库 › 预设 (docs/design/roleplay-roadmap.md P0, engine T20): presets
-// exported from SillyTavern, and dsh-preset-enhance share packages, imported
+// 资源库 › 预设: presets exported from SillyTavern, and dsh-preset-enhance share packages, imported
 // as they are; which one chats use by default; export and delete.
 
 import 'dart:async';
@@ -10,6 +9,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../bots/bot_format.dart' show shortTime;
@@ -50,7 +50,8 @@ Future<void> importTavernPresets(BuildContext context, WidgetRef ref) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final tavern = ref.read(tavernProvider);
-  for (final file in await ref.read(tavernChatPickerProvider)()) {
+  final picked = await pickTavernFiles(context, ref);
+  for (final file in picked) {
     String notice;
     try {
       final result = await tavern.importPreset(tavernTextOf(file.bytes), fileName: file.fileName);
@@ -66,7 +67,7 @@ Future<void> importTavernPresets(BuildContext context, WidgetRef ref) async {
     }
     messenger?.showBriefNotice(notice);
   }
-  ref.invalidate(tavernPresetSelectionProvider);
+  if (context.mounted) ref.invalidate(tavernPresetSelectionProvider);
 }
 
 /// [presets]' name for [id]; SillyTavern's own for none.
@@ -241,6 +242,7 @@ class TavernPresetsPage extends ConsumerWidget {
       message: l10n.tavernPresetDeleteMessage,
     );
     if (!ok) return;
+    Feel.thud();
     await ref.read(tavernProvider).deletePreset(preset.id);
     ref.invalidate(tavernPresetSelectionProvider);
   }

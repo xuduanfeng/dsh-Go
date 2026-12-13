@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:dsh_client/dsh_client.dart' show ImageAttachment;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart' show ImageConfiguration, MemoryImage, ResizeImage, ResizeImagePolicy, imageCache;
+import 'package:flutter/painting.dart' show ImageConfiguration, ImageProvider, MemoryImage, ResizeImage, ResizeImagePolicy, imageCache;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -397,9 +397,11 @@ final attachmentPickerProvider = Provider<AttachmentPicker>((ref) => createAttac
 // dropped their cache entries can never be hit again: evict them.
 final _thumbnailWidths = Expando<Set<int>>();
 
-MemoryImage sessionThumbnail(Uint8List bytes, int width) {
+ImageProvider sessionThumbnail(Uint8List bytes, int width) {
   (_thumbnailWidths[bytes] ??= {}).add(width);
-  return MemoryImage(bytes);
+  // [width] is in device pixels. Decoding the whole picture here means one
+  // 1260x2844 screenshot costs ~14 MB of decoded bitmap for an 88 dp tile.
+  return ResizeImage(MemoryImage(bytes), width: width, policy: ResizeImagePolicy.fit);
 }
 
 void _evictSessionThumbnails(Uint8List bytes) {

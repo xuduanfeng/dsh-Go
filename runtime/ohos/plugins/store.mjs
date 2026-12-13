@@ -152,6 +152,13 @@ function linkPath(dir, name) {
   return join(parent, name);
 }
 
+// Materialize only inside a write transaction. linkPath() stays read-only, while
+// fresh profiles and scoped packages need their real parent directories created.
+function ensureLinkParent(dir, name) {
+  const modules = directory(dir, 'node_modules');
+  if (name.startsWith('@')) directory(modules, name.split('/')[0]);
+}
+
 function ownedTarget(dir, path, target) {
   const root = join(dir, '.plugin-manager', 'ohos', 'generations') + sep;
   const absolute = resolve(dirname(path), target);
@@ -237,7 +244,8 @@ function validateJournal(record) {
     || record.files.some(item => !files.includes(item.name) || item.bytes !== null && typeof item.bytes !== 'string')
     || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string')
       || item.legacyLink !== undefined && typeof item.legacyLink !== 'string'
-      || item.trashed !== undefined && typeof item.trashed !== 'string')
+      || item.trashed !== undefined && typeof item.trashed !== 'string'
+      || item.materialized !== undefined && typeof item.materialized !== 'boolean')
     || record.created.some(name => !generationName.test(name))
     || record.schema === 2 && record.packages !== null && typeof record.packages !== 'string'
     || record.rollbackId !== undefined && (record.schema !== 2 || typeof record.rollbackId !== 'string' || !rollbackId.test(record.rollbackId)))
@@ -268,6 +276,19 @@ function restore(dir, root, record) {
     }
     restoreFile(join(root, 'active.json'), record.packages, root, record, 'active.json');
   }
+  // A copy published by this transaction may be complete or partial after a
+  // crash. Remove it before restoring any prior directory/link and before the
+  // generation it came from is deleted.
+  for (const item of record.links) {
+    if (!item.materialized) continue;
+    if (!item.after || !record.created.includes(item.after.split('/')[0]))
+      throw failure('本次发布记录与版本目录不符，保留现场');
+    const path = linkPath(dir, item.name), info = stat(path);
+    if (!info) continue;
+    if (info.isSymbolicLink() || !info.isDirectory()) throw failure('本次发布目录被替换，保留现场');
+    rmSync(path, { recursive: true, force: true });
+    syncDirectory(dirname(path));
+  }
   const selected = new Set(Object.values(readPackages(dir, root)).map(target => target.split('/')[0]));
   if (record.created.some(name => selected.has(name))) throw failure('本次版本仍被选择引用，保留现场');
   for (const name of record.created) {
@@ -281,12 +302,18 @@ function restore(dir, root, record) {
   for (const item of record.links) {
     if (!item.legacyLink) continue;
     const path = linkPath(dir, item.name);
-    if (!stat(path)) { cpSync(item.legacyLink, path, { recursive: true }); syncDirectory(join(dir, 'node_modules')); }
+    if (!stat(path)) {
+      ensureLinkParent(dir, item.name);
+      symlinkSync(item.legacyLink, path); syncDirectory(dirname(path));
+    }
   }
   for (const item of record.links) {
     if (!item.trashed) continue;
     const path = linkPath(dir, item.name), trash = join(root, item.trashed);
-    if (!stat(path) && stat(trash)) { renameSync(trash, path); syncDirectory(join(dir, 'node_modules')); }
+    if (!stat(path) && stat(trash)) {
+      ensureLinkParent(dir, item.name);
+      renameSync(trash, path); syncDirectory(dirname(path));
+    }
   }
 }
 
@@ -395,21 +422,27 @@ export function beginTransaction(dir) {
     publish(name, destination) {
       if (record.links.some(item => item.name === name)) throw failure('同一次安装尝试不能重复发布同名插件');
       const targetPath = linkPath(dir, name);
+      const target = destination === null ? null : relative(join(root, 'generations'), destination);
+      if (target !== null) {
+        const absolute = packageTarget(dir, target);
+        if (realpathSync(absolute) !== absolute || !stat(absolute)?.isDirectory()) throw failure('发布目录不是已验证的真实版本目录');
+      }
       const existing = stat(targetPath);
       const packages = readPackages(dir, root);
+      let item;
       if (existing) {
-        // 删除时允许摘掉「非本安装器管理」的目录：link:/file: 安装的插件由 profile
-        // 的 dependencies 指向仓库外目录，在鸿蒙上可能被复制成实体目录而非符号链接。
+        // link:/file: 的实体目录只允许删除；registry 安装器自己管理的实体
+        // 可以在更新时替换，并移入 removed/ 直到事务提交或回滚。
         const manifest = (() => { try { return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); } catch { return null; } })();
         const dependency = manifest?.dependencies?.[name];
         const local = typeof dependency === 'string' &&
           (dependency.startsWith('link:') || dependency.startsWith('file:') || dependency.startsWith('.'));
-        // registry 装的插件由本安装器登记在 packages（active.json）里，删除时应放行：
-        // 依赖串是版本号、实体是普通目录，都不影响它是「本安装器管理的包」这一事实。
         const managed = Object.prototype.hasOwnProperty.call(packages, name);
-        if (destination !== null || !(existing.isSymbolicLink() || local || managed))
+        const replaceable = existing.isSymbolicLink() || managed;
+        if (destination === null ? !(replaceable || local) : !replaceable)
           throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
-        const item = { name, before: packages[name] ?? null, after: null };
+        item = { name, before: packages[name] ?? null, after: target };
+        if (target !== null) item.materialized = true;
         if (existing.isSymbolicLink()) {
           item.legacyLink = readlinkSync(targetPath);
           unlinkSync(targetPath);
@@ -421,30 +454,27 @@ export function beginTransaction(dir) {
         }
         record.links.push(item);
         save();
-        syncDirectory(join(dir, 'node_modules'));
-        delete packages[name];
-        writePackages(root, packages);
-        return;
+        syncDirectory(dirname(targetPath));
+        if (target === null) {
+          delete packages[name];
+          writePackages(root, packages);
+          return;
+        }
+      } else {
+        item = { name, before: packages[name] ?? null, after: target };
+        if (target !== null) item.materialized = true;
+        record.links.push(item);
+        save();
       }
-      const target = destination === null ? null : relative(join(root, 'generations'), destination);
-      if (target !== null) {
-        const absolute = packageTarget(dir, target);
-        if (realpathSync(absolute) !== absolute || !stat(absolute)?.isDirectory()) throw failure('发布目录不是已验证的真实版本目录');
-      }
-      const item = { name, before: packages[name] ?? null, after: target };
-      record.links.push(item);
-      save();
       if (target === null) delete packages[name];
       else Object.defineProperty(packages, name, { value: target, enumerable: true, configurable: true });
       writePackages(root, packages);
-      // 同步落一份 node_modules 链接：重装 HAP 只重建 runtime、保留 profiles/web；
-      // 缺实体链接时一旦 resolution 的 store 映射失配就是 ERR_MODULE_NOT_FOUND。
-      if (target !== null) {
-        const path = linkPath(dir, name);
-        if (!stat(path)) {
-          cpSync(packageTarget(dir, target), path, { recursive: true });
-          syncDirectory(join(dir, 'node_modules'));
-        }
+      // 鸿蒙真机禁止在 profile 里创建 symlink；实体拷贝同时兼容 linkless
+      // resolution 与普通 Node 解析。materialized 已在 journal 中，半拷贝可回滚。
+      if (target !== null && !stat(targetPath)) {
+        ensureLinkParent(dir, name);
+        cpSync(packageTarget(dir, target), targetPath, { recursive: true });
+        syncDirectory(dirname(targetPath));
       }
     },
     writeManifest(manifest) { writeAtomic(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`); },

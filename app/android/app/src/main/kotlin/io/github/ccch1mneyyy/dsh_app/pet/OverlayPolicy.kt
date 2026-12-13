@@ -95,8 +95,8 @@ data class PetHost(val ref: String, val label: String, val current: Boolean)
 enum class PetMenuItem {
     ASK, NEW_CHAT, SCREENSHOT, STOP, SWITCH_HOST, SNOOZE, SETTINGS,
 
-    /** Hers in 「一直在」: her room, stop looking at the screen, tuck to the edge, away for an hour. */
-    ROOM, UNWATCH, TUCK, HIDE_HOUR;
+    /** Hers in 「一直在」: her room, stop or start looking at the screen, tuck to the edge, away for an hour. */
+    ROOM, UNWATCH, WATCH, TUCK, HIDE_HOUR;
 
     companion object {
         /**
@@ -107,7 +107,7 @@ enum class PetMenuItem {
         fun companion(push: PetPush?, watching: Boolean, tuck: Boolean): List<PetMenuItem> = buildList {
             add(ASK)
             add(ROOM)
-            if (watching) add(UNWATCH)
+            add(if (watching) UNWATCH else WATCH)
             if (push?.canStop == true) add(STOP)
             if (tuck) add(TUCK)
             add(HIDE_HOUR)
@@ -239,8 +239,17 @@ data class PetPush(
         private const val MAX_BUBBLE_MS = 60_000L
 
         /** Trimmed, whitespace folded, cut to [max] code points with an ellipsis; blank → null. */
-        fun clean(s: String?, max: Int): String? {
-            val t = s?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() } ?: return null
+        fun clean(s: String?, max: Int): String? = cut(s?.trim()?.replace(Regex("\\s+"), " "), max)
+
+        /** As [clean], but a chat message keeps its line breaks (at most one blank line between). */
+        fun cleanLines(s: String?, max: Int): String? = cut(
+            s?.replace(Regex("\\r\\n?"), "\n")?.replace(Regex("[ \\t\\x0B\\f]*\\n[ \\t\\x0B\\f]*"), "\n")
+                ?.replace(Regex("\\n{3,}"), "\n\n")?.replace(Regex("[ \\t\\x0B\\f]+"), " ")?.trim(),
+            max,
+        )
+
+        private fun cut(t: String?, max: Int): String? {
+            if (t.isNullOrEmpty()) return null
             if (t.codePointCount(0, t.length) <= max) return t
             return t.substring(0, t.offsetByCodePoints(0, max - 1)) + "…"
         }
@@ -409,6 +418,9 @@ class OverlayMachine {
         lastCallAt = now
         if (!appForeground) lastActiveAt = now
     }
+
+    /** Her line just left: the dim wait starts now, so she isn't dimmed the moment it ends. */
+    fun lineEnded(now: Long) { lastCallAt = now }
 
     fun snoozed(now: Long) = now < snoozedUntil
 

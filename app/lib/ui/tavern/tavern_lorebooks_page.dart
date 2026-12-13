@@ -1,5 +1,4 @@
-// 资源库 › 世界书 (docs/design/roleplay-roadmap.md P0, engine T21): standalone
-// lorebooks, exported from SillyTavern, imported as they are; each can be
+// 资源库 › 世界书: standalone lorebooks, exported from SillyTavern, imported as they are; each can be
 // used in every chat (the global binding), exported or deleted. A card's own
 // lorebook goes with the card (its page shows it), not here.
 
@@ -11,6 +10,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_sheet.dart';
@@ -50,7 +50,8 @@ class TavernLorebooksPage extends ConsumerWidget {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final tavern = ref.read(tavernProvider);
-    for (final file in await ref.read(tavernChatPickerProvider)()) {
+    final picked = await pickTavernFiles(context, ref);
+    for (final file in picked) {
       try {
         final result = await tavern.importLorebook(tavernTextOf(file.bytes), fileName: file.fileName);
         messenger?.showBriefNotice(l10n.tavernLorebookImported(result.book.name, result.book.entryCount));
@@ -60,7 +61,7 @@ class TavernLorebooksPage extends ConsumerWidget {
         );
       }
     }
-    ref.invalidate(tavernLorebooksProvider);
+    if (context.mounted) ref.invalidate(tavernLorebooksProvider);
   }
 
   /// [id] in or out of the global binding: every chat's lorebooks.
@@ -88,6 +89,7 @@ class TavernLorebooksPage extends ConsumerWidget {
       message: l10n.tavernLorebookDeleteMessage,
     );
     if (!ok) return;
+    Feel.thud();
     final tavern = ref.read(tavernProvider);
     // Out of every chat first, then gone.
     if (global.contains(book.id)) {

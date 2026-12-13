@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/artifacts.dart' show saveWindowDismissed;
 import '../../usage/usage_stats.dart';
@@ -147,11 +148,11 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
     try {
       await settleShareCard(context, _exportCard!.content);
       final png = await captureShareCard(_cardKey);
-      final file = await exporter.write(png);
       if (busy == _Busy.sharing) {
+        final file = await exporter.write(png);
         await exporter.share(file, text: widget.linkText);
       } else {
-        await exporter.save(file);
+        await exporter.save(png);
       }
       if (mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.share);
     } on PlatformException catch (e) {
@@ -172,7 +173,7 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
       _saved = busy == _Busy.saving && error == null && !dismissed;
     });
     if (_saved) {
-      HapticFeedback.lightImpact();
+      Feel.tap();
       _savedReset?.cancel();
       _savedReset = Timer(const Duration(milliseconds: 2400), () {
         if (mounted) setState(() => _saved = false);

@@ -104,7 +104,7 @@ class TavernCharacter {
   /// `first_mes` first, then `alternate_greetings`.
   final List<String> greetings;
 
-  /// The card's own regex scripts and 酒馆助手 scripts (roleplay-compat.md §6.1).
+  /// The card's own regex scripts and 酒馆助手 scripts (docs/design/roleplay.md).
   final int regexCount;
   final int scriptCount;
   final bool hasLorebook;
@@ -489,7 +489,7 @@ class TavernModelConfig {
   final String model;
 
   /// DeepSeek's own API: ST's DeepSeek post-processing and `/beta` prefix
-  /// continuation (roleplay-compat.md §3.4). False: a plain OpenAI-compatible
+  /// continuation (docs/design/roleplay.md). False: a plain OpenAI-compatible
   /// endpoint.
   final bool deepseek;
   final bool thinking;
@@ -1078,9 +1078,10 @@ abstract interface class Tavern {
 
   // Editing the tree -----------------------------------------------------------
 
-  /// Makes sibling [index] of [nodeId] current (and its subtree's remembered
-  /// path below it).
-  Future<void> selectSibling(String chatId, String nodeId, int index);
+  /// Makes [nodeId] current, following the remembered path below it. With an
+  /// explicit [index], selects that sibling of [nodeId] instead. Both forms
+  /// publish MESSAGE_SWIPED with the selected node's current sibling index.
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]);
 
   /// Selects any visible node in this chat, cancelling and awaiting its active
   /// turn first. By default the path stops exactly at [nodeId]: its first
@@ -1151,6 +1152,12 @@ abstract interface class Tavern {
 
   Future<TavernPresetSelection> presetSelection({String? chatId});
   Future<void> setDefaultPreset(String? presetId);
+
+  /// Changes numeric fields of the default preset, seeding the ST default if
+  /// absent. Consecutive edits can share one copy-on-write save while the
+  /// batch is still queued. Once a batch has started, later edits save a
+  /// separate record so previously published library records stay intact.
+  Future<void> updateDefaultPresetNumbers(Map<String, num> fields);
 
   /// Clears the legacy inline chat preset. Null restores default inheritance;
   /// this differs from setSettings({'preset': null}), which selects ST defaults.

@@ -1,12 +1,12 @@
-// 设置 › 插件 › 某插件, the plugin's native part (docs/design/native-plugins.md §3.7
-// 用户控制, §3.8): a switch per place it shows up, and one quiet status line —
-// problems, the last view's size, the last tap's round trip — that opens the
+// 设置 › 插件 › 某插件, the plugin's native part: a switch per place it shows
+// up, and one quiet status line — problems, the last view's size, the last tap's round trip — that opens the
 // problems with their paths. Plugins without a native part get nothing here.
 
 import 'package:dsh_client/dsh_client.dart' show DshGoPanel, PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/native/native_capabilities.dart';
 import '../../../plugins/native/native_model.dart';
@@ -124,7 +124,7 @@ class NativePluginSection extends ConsumerWidget {
                       icon: _surfaceIcon(surface),
                       title: surface.label,
                       onTap: () => set(!on),
-                      trailing: Switch.adaptive(value: on, onChanged: set),
+                      trailing: Switch.adaptive(value: on, onChanged: feelToggle(set)),
                     ),
                   );
                 },
@@ -146,7 +146,7 @@ class NativePluginSection extends ConsumerWidget {
                     title: l10n.plugslotsVoiceSwitch,
                     subtitle: cannot ? l10n.harmonyPluginVoiceUnavailable : null,
                     onTap: cannot ? null : () => set(!on),
-                    trailing: Switch.adaptive(value: on && !cannot, onChanged: cannot ? null : set),
+                    trailing: Switch.adaptive(value: on && !cannot, onChanged: feelToggle(cannot ? null : set)),
                   ),
                 );
               },

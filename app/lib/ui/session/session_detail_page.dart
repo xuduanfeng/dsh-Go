@@ -9,11 +9,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/agents_state.dart';
 import '../../state/app_notes.dart';
+import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
+import '../../state/features_state.dart';
 import '../../state/session_detail_state.dart';
 import '../../state/usage_state.dart';
 import '../agents/agent_widgets.dart';
@@ -40,7 +43,10 @@ import '../common/sheet_title_bar.dart';
 import '../common/side_insets.dart';
 import '../common/status_chip.dart';
 import '../common/tool_glyph.dart';
+import '../features/feature_format.dart' show formatWhen;
+import '../features/jobs_page.dart' show JobCards;
 import '../plugins/seats/session_plugins_tab.dart';
+import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../shell/adaptive/detail_panel_keys.dart';
 import '../shell/adaptive/detail_sheet.dart';
 import '../shell/adaptive/open_detail.dart';
@@ -81,6 +87,10 @@ class _DetailItems<T extends ChatItem> {
   int get hashCode => Object.hashAll(items);
 }
 
+/// The conversation's tool calls; a new answer token alone doesn't notify.
+List<ToolChatItem> watchToolItems(WidgetRef ref, String sessionId) =>
+    ref.watch(chatProvider(sessionId).select((s) => _DetailItems(s.items.whereType<ToolChatItem>()))).items;
+
 /// Whether [items] show this conversation having sent out a subagent.
 bool dispatchedSubagents(Iterable<ChatItem> items) =>
     items.whereType<ToolChatItem>().any((t) => toolKindOf(t) == ToolKind.agent);
@@ -94,7 +104,8 @@ bool dispatchedSubagents(Iterable<ChatItem> items) =>
 /// the form ([SessionDetailMode]), not the tabs or their content; all three
 /// forms share one current tab ([sessionDetailTabProvider]). Always open it
 /// through [open]. 子代理 shows once the conversation has dispatched subagents,
-/// or when opened from a subagent entry.
+/// or when opened from a subagent entry; 后台 once it has background jobs, or
+/// when opened on it.
 class SessionDetailPage extends ConsumerStatefulWidget {
   const SessionDetailPage({super.key, required this.sessionId, this.initialTab, this.mode = SessionDetailMode.page});
 
@@ -116,8 +127,8 @@ class SessionDetailPage extends ConsumerStatefulWidget {
 
   /// Opens 对话详情 in the window's form: the panel beside the chat (shown,
   /// or folded when [toggle] and it already shows), the wide sheet, or a
-  /// page. [tab] picks the tab.
-  static void open(BuildContext context, String sessionId, {SessionTab? tab, bool toggle = false}) =>
+  /// page. [tab] picks the tab. Returns the form it took.
+  static DetailPresentation open(BuildContext context, String sessionId, {SessionTab? tab, bool toggle = false}) =>
       openAdaptiveDetail(
         context,
         sessionId: sessionId,
@@ -135,8 +146,11 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   static const _pageBarHeight = 56.0;
   static const _tabsHeight = 52.0;
 
-  /// The tabs but 插件, decided when the page opens.
+  /// The tabs but 后台 and 插件, decided when the page opens.
   late final List<SessionTab> _baseTabs;
+
+  /// 后台 has shown: it stays for the page's life, even once the jobs are gone.
+  bool _jobs = false;
   late List<SessionTab> _tabs;
   late TabController _controller;
   final _scroll = ScrollController();
@@ -158,11 +172,16 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
         (_mode == SessionDetailMode.page ? SessionTab.trajectory : ref.read(sessionDetailTabProvider));
     _baseTabs = [
       for (final tab in SessionTab.values)
-        if (tab != SessionTab.plugins && (tab != SessionTab.subagents || delegated || initial == SessionTab.subagents))
+        if (tab != SessionTab.plugins &&
+            tab != SessionTab.jobs &&
+            (tab != SessionTab.subagents || delegated || initial == SessionTab.subagents))
           tab,
     ];
+    // Asked for, or the chat has jobs; a tab remembered from another chat is neither.
+    _jobs =
+        widget.initialTab == SessionTab.jobs || (ref.read(jobsProvider(widget.sessionId)).value?.isNotEmpty ?? false);
     final plugins = !ref.read(sessionPluginPlanProvider(widget.sessionId)).isEmpty;
-    _tabs = [..._baseTabs, if (plugins) SessionTab.plugins];
+    _tabs = _tabsWith(plugins: plugins);
     _controller = TabController(
       length: _tabs.length,
       vsync: this,
@@ -178,18 +197,29 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
     ref.read(sessionDetailTabProvider.notifier).select(_tabs[_controller.index]);
   }
 
-  /// 插件 comes and goes with the host's plugin tabs for the conversation;
-  /// the tab on screen stays where it is.
-  void _syncPluginsTab(bool plugins) {
-    if (plugins == _tabs.contains(SessionTab.plugins)) return;
+  List<SessionTab> _tabsWith({required bool plugins}) => [
+    ..._baseTabs,
+    if (_jobs) SessionTab.jobs,
+    if (plugins) SessionTab.plugins,
+  ];
+
+  /// 后台 comes with the conversation's first background job, 插件 comes and
+  /// goes with the host's plugin tabs for it; the tab on screen stays where it is.
+  /// Beside the chat and in the sheet, the shared tab wins once it is there: 后台
+  /// remembered while the job list was still loading opens when the jobs arrive.
+  void _syncTabs({required bool jobs, required bool plugins}) {
+    _jobs = _jobs || jobs;
+    final next = _tabsWith(plugins: plugins);
+    if (listEquals(next, _tabs)) return;
     final current = _tabs[_controller.index];
-    final next = [..._baseTabs, if (plugins) SessionTab.plugins];
+    final shared = _mode == SessionDetailMode.page ? current : ref.read(sessionDetailTabProvider);
+    final shown = next.contains(shared) ? shared : current;
     final old = _controller..removeListener(_onTab);
     _tabs = next;
     _controller = TabController(
       length: next.length,
       vsync: this,
-      initialIndex: next.contains(current) ? next.indexOf(current) : 0,
+      initialIndex: next.contains(shown) ? next.indexOf(shown) : 0,
     )..addListener(_onTab);
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
@@ -300,7 +330,21 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
         if (i >= 0 && i != _controller.index) _controller.animateTo(i);
       });
     }
-    _syncPluginsTab(!ref.watch(sessionPluginPlanProvider(widget.sessionId)).isEmpty);
+    _syncTabs(
+      jobs: ref.watch(jobsProvider(widget.sessionId).select((jobs) => jobs.value?.isNotEmpty ?? false)),
+      plugins: !ref.watch(sessionPluginPlanProvider(widget.sessionId)).isEmpty,
+    );
+    // A turn picked to read in the chat: a page or a sheet over the chat steps
+    // back for it (the list lands while the page leaves); beside it, it stays.
+    ref.listen(chatRevealProvider, (_, reveal) {
+      if (reveal != null &&
+          reveal.toTurn &&
+          reveal.sessionId == widget.sessionId &&
+          _mode != SessionDetailMode.panel &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop();
+      }
+    });
     final theme = Theme.of(context);
     final surfaces = DshSurfaces.of(context);
     final padding = MediaQuery.paddingOf(context);
@@ -527,10 +571,9 @@ class SessionHero extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
-    final tools = ref
-        .watch(chatProvider(sessionId).select((s) => _DetailItems(s.items.whereType<ToolChatItem>())))
-        .items;
+    final tools = watchToolItems(ref, sessionId);
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
+    final jobs = ref.watch(jobsProvider(sessionId).select((jobs) => jobs.value?.where((job) => job.live).length ?? 0));
     final running = turns.where((t) => t.running).lastOrNull;
     final finished = turns.fold(Duration.zero, (sum, t) => sum + (t.duration ?? Duration.zero));
     final steps = turns.fold(0, (sum, t) => sum + t.steps);
@@ -549,6 +592,7 @@ class SessionHero extends ConsumerWidget {
         ('$steps', l10n.hubSessionSteps),
         ('$files', l10n.hubSessionChangedFiles),
         if (subagents > 0) ('$subagents', l10n.hubTabSubagents),
+        if (jobs > 0) ('$jobs', l10n.hubSessionJobs),
       ];
       if (title case final title?) {
         return PageHero(
@@ -606,7 +650,7 @@ class GlassSegments extends StatelessWidget {
   final List<String> labels;
 
   void _select(int i) {
-    if (controller.index != i) HapticFeedback.selectionClick();
+    if (controller.index != i) Feel.tick();
     controller.animateTo(i);
   }
 
@@ -792,14 +836,16 @@ class TrajectoryTab extends ConsumerWidget {
       for (final item in items)
         if (item is UserChatItem) item,
     ];
-    String? promptOf(TurnTrace trace) {
+    UserChatItem? promptOf(TurnTrace trace) {
       for (final p in prompts) {
-        if (p.seq >= trace.startSeq && (trace.endSeq == null || p.seq <= trace.endSeq!)) {
-          return withoutAppNotes(p.text);
-        }
+        if (p.seq >= trace.startSeq && (trace.endSeq == null || p.seq <= trace.endSeq!)) return p;
       }
       return null;
     }
+
+    // Read in the chat, its prompt at the top; what covers the chat steps back.
+    void open(UserChatItem prompt) =>
+        ref.read(chatRevealProvider.notifier).reveal(sessionId, promptSeq: prompt.seq, toTurn: true);
 
     final ordered = turns.reversed.toList();
     return ListView(
@@ -811,14 +857,20 @@ class TrajectoryTab extends ConsumerWidget {
             index: i,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: _TurnCard(
-                sessionId: sessionId,
-                trace: trace,
-                prompt: promptOf(trace),
-                tools: tools,
-                skew: skew,
-                initiallyExpanded: i == 0,
-              ),
+              child: switch (promptOf(trace)) {
+                final prompt => _TurnCard(
+                  sessionId: sessionId,
+                  trace: trace,
+                  prompt: prompt == null ? null : withoutAppNotes(prompt.text),
+                  onOpen: prompt == null ? null : () => open(prompt),
+                  tools: tools,
+                  skew: skew,
+                  // A list of turns to pick from: finished ones start folded,
+                  // so the older ones are a short scroll away. One still
+                  // running starts open, its steps arriving live.
+                  initiallyExpanded: trace.running,
+                ),
+              },
             ),
           ),
         if (more.$1)
@@ -838,6 +890,9 @@ class TrajectoryTab extends ConsumerWidget {
   }
 }
 
+/// One turn: its number and when it started, what was asked, what it took. A
+/// tap reads it in the chat ([onOpen]); the chevron's strip at the right opens
+/// its steps here. Without a prompt to land on, the whole card opens the steps.
 class _TurnCard extends StatefulWidget {
   const _TurnCard({
     required this.sessionId,
@@ -845,12 +900,14 @@ class _TurnCard extends StatefulWidget {
     required this.tools,
     required this.skew,
     this.prompt,
+    this.onOpen,
     this.initiallyExpanded = false,
   });
 
   final String sessionId;
   final TurnTrace trace;
   final String? prompt;
+  final VoidCallback? onOpen;
   final Map<String, ToolChatItem> tools;
   final Duration skew;
   final bool initiallyExpanded;
@@ -904,6 +961,77 @@ class _TurnCardState extends State<_TurnCard> {
         ? LiveElapsed(since: trace.start, skew: widget.skew, builder: (context, elapsed) => child(elapsed))
         : child(null);
 
+    void toggle() => setState(() => _expanded = !_expanded);
+    final onOpen = widget.onOpen;
+    final label = AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary));
+
+    final summary = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // On a narrow screen the time gives way first; the duration and
+              // the chevron keep their place at the end.
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.hubSessionTurn(trace.turn),
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        ' · ${formatWhen(trace.start, now: runClock())}',
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (state != null && tone != null) ...[
+                      const SizedBox(width: 8),
+                      StatusChip(tone: tone, label: state),
+                    ],
+                  ],
+                ),
+              ),
+              live(duration),
+              const SizedBox(width: 2),
+              AnimatedRotation(
+                turns: _expanded ? 0.5 : 0,
+                duration: AppMotion.of(context, AppMotion.collapse),
+                curve: AppMotion.collapseCurve,
+                child: Icon(AppIcons.expand, size: 18, color: colors.onSurfaceVariant),
+              ),
+            ],
+          ),
+          if (prompt != null && prompt.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              prompt,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.5, color: colors.onSurface),
+            ),
+          ],
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              facts.join(' · '),
+              style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
+            ),
+          ],
+        ],
+      ),
+    );
+
     return GlassSurface(
       tier: GlassTier.card,
       borderRadius: AppShape.radiusLg,
@@ -915,62 +1043,38 @@ class _TurnCardState extends State<_TurnCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              button: true,
-              expanded: _expanded,
-              child: InkWell(
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            l10n.hubSessionTurn(trace.turn),
-                            style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary)),
-                          ),
-                          if (state != null && tone != null) ...[
-                            const SizedBox(width: 8),
-                            StatusChip(tone: tone, label: state),
-                          ],
-                          const Spacer(),
-                          live(duration),
-                          const SizedBox(width: 2),
-                          AnimatedRotation(
-                            turns: _expanded ? 0.5 : 0,
-                            duration: AppMotion.of(context, AppMotion.collapse),
-                            curve: AppMotion.collapseCurve,
-                            child: Icon(AppIcons.expand, size: 18, color: colors.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                      if (prompt != null && prompt.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          prompt,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontSize: 15,
-                            height: 1.5,
-                            color: colors.onSurface,
-                          ),
-                        ),
-                      ],
-                      if (facts.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          facts.join(' · '),
-                          style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
-                        ),
-                      ],
-                    ],
+            if (onOpen == null)
+              Semantics(
+                button: true,
+                expanded: _expanded,
+                child: InkWell(onTap: toggle, child: summary),
+              )
+            else
+              // The chevron draws where it always has; its strip lies over the
+              // card's right edge and takes the taps there.
+              Stack(
+                children: [
+                  Semantics(
+                    container: true,
+                    button: true,
+                    hint: l10n.hubSessionShowInChat,
+                    child: InkWell(onTap: onOpen, child: summary),
                   ),
-                ),
+                  PositionedDirectional(
+                    top: 0,
+                    bottom: 0,
+                    end: 0,
+                    width: 48,
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      expanded: _expanded,
+                      label: _expanded ? l10n.commonCollapse : l10n.hubSessionShowSteps,
+                      child: InkWell(onTap: toggle),
+                    ),
+                  ),
+                ],
               ),
-            ),
             ExpandReveal(
               open: _expanded,
               child: Column(
@@ -1030,9 +1134,7 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    final tools = ref
-        .watch(chatProvider(widget.sessionId).select((s) => _DetailItems(s.items.whereType<ToolChatItem>())))
-        .items;
+    final tools = watchToolItems(ref, widget.sessionId);
     final turns = ref.watch(chatProvider(widget.sessionId).select((s) => s.turns));
     _derive(tools, turns);
     final files = _files;
@@ -1089,6 +1191,37 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
 // -----------------------------------------------------------------------------
 // 进度 (progress)
 
+/// How far [goal] is: its glyph, colour and word, and the rounds it has run.
+IconData goalIcon(SessionGoal goal) => switch (goal.phase) {
+  'complete' => AppIcons.success,
+  'blocked' => AppIcons.error,
+  'paused' => AppIcons.paused,
+  _ => AppIcons.goal,
+};
+
+Color goalColor(BuildContext context, SessionGoal goal) => switch (goal.phase) {
+  'complete' => DshColors.of(context).success,
+  'blocked' => DshColors.of(context).warning,
+  'paused' => Theme.of(context).colorScheme.onSurfaceVariant,
+  _ => Theme.of(context).colorScheme.primary,
+};
+
+String goalState(SessionGoal goal) => switch (goal.phase) {
+  'complete' => appL10n.commonCompleted,
+  'blocked' => switch (goal.blockedReason) {
+    final reason? => appL10n.hubSessionBlockedReason(reason),
+    null => appL10n.hubSessionBlocked,
+  },
+  'paused' => appL10n.commonPaused,
+  'active' => appL10n.commonInProgress,
+  final other => other,
+};
+
+String goalRounds(SessionGoal goal) => switch (goal.maxRounds) {
+  final max? => appL10n.hubSessionTurnOf(goal.roundsStarted, max),
+  null => appL10n.hubSessionTurn(goal.roundsStarted),
+};
+
 /// The goal, plan mode and the todo list.
 class ProgressTab extends ConsumerWidget {
   const ProgressTab({super.key, required this.sessionId});
@@ -1109,17 +1242,6 @@ class ProgressTab extends ConsumerWidget {
       return _Empty(l10n.hubSessionNoGoal, icon: AppIcons.todo, message: l10n.hubSessionGoalHint);
     }
     final done = todos.where((t) => t.status == 'completed').length;
-    final (goalIcon, goalColor, goalState) = switch (goal?.phase) {
-      'complete' => (AppIcons.success, dsh.success, l10n.commonCompleted),
-      'blocked' => (
-        AppIcons.error,
-        dsh.warning,
-        goal?.blockedReason == null ? l10n.hubSessionBlocked : l10n.hubSessionBlockedReason(goal!.blockedReason!),
-      ),
-      'paused' => (AppIcons.paused, colors.onSurfaceVariant, l10n.commonPaused),
-      'active' => (AppIcons.goal, colors.primary, l10n.commonInProgress),
-      final other => (AppIcons.goal, colors.primary, other ?? ''),
-    };
     final sections = <Widget>[
       if (goal != null)
         ListPageCard(
@@ -1129,12 +1251,10 @@ class ProgressTab extends ConsumerWidget {
               child: Text(goal.objective, style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.6)),
             ),
             ListPageRow(
-              icon: goalIcon,
-              iconColor: goalColor,
-              title: goalState,
-              meta: goal.maxRounds == null
-                  ? l10n.hubSessionTurn(goal.roundsStarted)
-                  : l10n.hubSessionTurnOf(goal.roundsStarted, goal.maxRounds!),
+              icon: goalIcon(goal),
+              iconColor: goalColor(context, goal),
+              title: goalState(goal),
+              meta: goalRounds(goal),
             ),
           ],
         ),
@@ -1348,6 +1468,35 @@ class ContextTab extends ConsumerWidget {
           ),
       ],
     );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 后台 (background jobs)
+
+/// The conversation's background jobs (dev servers, watchers): running ones,
+/// then the ended; a row opens the job's output, where it can be stopped.
+class JobsTab extends ConsumerWidget {
+  const JobsTab({super.key, required this.sessionId});
+
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final jobs = ref.watch(jobsProvider(sessionId));
+    return switch (jobs.value) {
+      final list? when list.isNotEmpty => ListView(
+        padding: _listPadding(context),
+        children: [
+          JobCards(sessionId: sessionId, jobs: list),
+          _Note(l10n.featuresJobsSubtitle),
+        ],
+      ),
+      _? => _Empty(l10n.featuresJobsEmpty, icon: AppIcons.jobs, message: l10n.featuresJobsEmptyHint),
+      null when jobs.hasError => _Empty(l10n.featuresJobsReadFailed, icon: AppIcons.jobs),
+      null => const Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 1.8))),
+    };
   }
 }
 

@@ -1,5 +1,5 @@
 // A chat's background picture: the stage under its messages
-// (docs/design/roleplay-ui.md §2, layer 1). Picked and kept the way the app's
+// (docs/design/roleplay.md, layer 1). Picked and kept the way the app's
 // own wallpaper is (lib/wallpaper/wallpaper_import.dart), in a folder of the
 // tavern's own, and drawn the same way: softened, with the page's colour laid
 // over it wherever text would lose contrast (WallpaperBackdrop.scene). A card
@@ -24,7 +24,8 @@ Future<Directory> tavernBackgroundDirectory() async =>
     Directory('${(await getApplicationSupportDirectory()).path}/tavern/backgrounds').create(recursive: true);
 
 final tavernBackgroundImportProvider = Provider<WallpaperImport>(
-  (ref) => WallpaperImport(directory: tavernBackgroundDirectory),
+  // A chat's background is a still (its first frame), never a clip.
+  (ref) => WallpaperImport(directory: tavernBackgroundDirectory, videos: false),
 );
 
 /// One chat's picture, or null for none.

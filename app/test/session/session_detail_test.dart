@@ -3,16 +3,24 @@
 // session (test/chat/support/run_info_fixture.dart). Regenerate with
 // `flutter test --update-goldens test/session/session_detail_test.dart`.
 
+import 'dart:async';
+
+import 'package:dsh_app/state/adaptive_layout_state.dart' show SessionDetailTabController, sessionDetailTabProvider;
+import 'package:dsh_app/state/chat_reveal.dart';
+import 'package:dsh_app/state/features_state.dart' show jobsProvider;
 import 'package:dsh_app/state/session_detail_state.dart';
 import 'package:dsh_app/state/usage_state.dart';
 import 'package:dsh_app/state/workspace_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/diff_page.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
+import 'package:dsh_app/ui/chat/trajectory_sheet.dart' show TrajectoryList;
 import 'package:dsh_app/ui/chat/widgets/live_clock.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
 import 'package:dsh_app/ui/session/workspace_files.dart';
+import 'package:dsh_client/dsh_client.dart' show JobInfo, UserChatItem;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -67,6 +75,12 @@ const _usage = SessionUsage(
 const _goal = SessionGoal(objective: '修好登录的重复提交,并让测试覆盖连点', phase: 'active', roundsStarted: 2, maxRounds: 8);
 
 late FakeWorkspaceFiles _files;
+
+/// 后台 left selected on another chat.
+class _RememberedJobs extends SessionDetailTabController {
+  @override
+  SessionTab build() => SessionTab.jobs;
+}
 
 List<Override> _overrides(ChatHarness harness, {SessionPanels? panels}) => [
   ...harness.overrides,
@@ -147,6 +161,91 @@ void main() {
       await pumpFrames(tester, 8);
       expect(find.text('第 2 轮'), findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets('a turn tapped in 轨迹: the page steps back, the chat lands on its prompt', (tester) async {
+      usePhoneView(tester);
+      final harness = ChatHarness(
+        session: 's1',
+        states: {'s1': runInfoState(finished: true)},
+        usage: const {'s1': _usage},
+      );
+      await tester.pumpWidget(testApp(const ChatScreen(), overrides: _overrides(harness)));
+      await pumpFrames(tester, 6);
+      final first = harness.controllers['s1']!.state.items.whereType<UserChatItem>().first;
+      await tester.tap(find.text('修复登录重复提交'));
+      await pumpFrames(tester, 8);
+      await tester.scrollUntilVisible(
+        find.text('第 1 轮'),
+        200,
+        scrollable: find.descendant(of: find.byType(TrajectoryTab), matching: find.byType(Scrollable)).first,
+      );
+
+      await tester.tap(find.text('第 1 轮'));
+      await pumpFrames(tester, 10);
+
+      expect(find.byType(SessionDetailPage), findsNothing);
+      final prompt = find.textContaining(first.text.trim().split('\n').first);
+      expect(prompt.hitTestable(), findsWidgets);
+    });
+
+    testWidgets('a turn card\'s chevron strip opens its steps instead', (tester) async {
+      await _pumpPage(tester, finished: true);
+      final collapsed = find.text('第 1 轮');
+      await tester.scrollUntilVisible(
+        collapsed,
+        200,
+        scrollable: find.descendant(of: find.byType(TrajectoryTab), matching: find.byType(Scrollable)).first,
+      );
+      // Finished turns start folded.
+      final steps = find.byType(TrajectoryList);
+      final open = tester.widgetList(steps).length;
+      final card = tester.getRect(find.ancestor(of: collapsed, matching: find.byType(Material)).first);
+
+      await tester.tapAt(Offset(card.right - 20, card.top + 20));
+      await pumpFrames(tester, 6);
+
+      expect(tester.widgetList(steps).length, open + 1, reason: 'its steps open');
+      final container = ProviderScope.containerOf(tester.element(find.byType(SessionDetailPage)));
+      expect(container.read(chatRevealProvider), isNull, reason: 'not a trip to the chat');
+    });
+
+    testWidgets('后台 comes with the first background job, its count in the head', (tester) async {
+      usePhoneView(tester);
+      mockClipboard(tester);
+      final jobs = StreamController<List<JobInfo>>();
+      addTearDown(jobs.close);
+      final harness = ChatHarness(session: 's1', states: {'s1': runInfoState()}, usage: const {'s1': _usage});
+      await tester.pumpWidget(
+        testApp(
+          const SessionDetailPage(sessionId: 's1'),
+          overrides: [..._overrides(harness), jobsProvider.overrideWith((ref, id) => jobs.stream)],
+        ),
+      );
+      await pumpFrames(tester, 6);
+      expect(find.text('后台'), findsNothing);
+      jobs.add([const JobInfo(id: 'j1', kind: 'bash', label: 'npm run dev', status: 'running')]);
+      await pumpFrames(tester, 6);
+      expect(find.text('后台任务'), findsOneWidget, reason: 'the head counts the running job');
+      await tester.tap(find.text('后台'));
+      await pumpFrames(tester, 8);
+      expect(find.byType(JobsTab), findsOneWidget);
+      expect(find.text('npm run dev'), findsOneWidget);
+    });
+
+    testWidgets('a 后台 remembered from another chat does not carry into one without jobs', (tester) async {
+      usePhoneView(tester);
+      mockClipboard(tester);
+      final harness = ChatHarness(session: 's1', states: {'s1': runInfoState()}, usage: const {'s1': _usage});
+      await tester.pumpWidget(
+        testApp(
+          const SessionDetailPage(sessionId: 's1', mode: SessionDetailMode.sheet),
+          overrides: [..._overrides(harness), sessionDetailTabProvider.overrideWith(_RememberedJobs.new)],
+        ),
+      );
+      await pumpFrames(tester, 6);
+      expect(find.text('后台'), findsNothing);
+      expect(find.byType(TrajectoryTab), findsOneWidget);
     });
 
     testWidgets('changes: one row per file across turns → change page', (tester) async {

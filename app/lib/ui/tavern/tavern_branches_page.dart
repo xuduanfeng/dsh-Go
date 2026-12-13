@@ -1,6 +1,5 @@
-// 舞台 › 本局 › 分支 (docs/design/roleplay-ui §7, engine T16): a chat's whole
-// message tree as its branches. A stretch of messages with no fork is one
-// row; where the story forks, the way it is going now carries on unindented
+// 舞台 › 本局 › 分支 (docs/design/roleplay.md): a chat's whole message tree
+// as its branches. A stretch of messages with no fork is one row; where the story forks, the way it is going now carries on unindented
 // and every other way hangs indented under the fork. The current path is
 // marked. A row switches the story to that branch (its remembered path below
 // comes along), takes a name, or — one the story is not on — goes, for a few
@@ -10,9 +9,9 @@ import 'dart:async';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_sheet.dart';
@@ -94,7 +93,7 @@ List<TavernBranch> tavernBranches(List<TavernTreeNode> tree) {
 /// Makes [node] current, with every message above it and the path it last
 /// took below it.
 Future<void> switchTavernBranch(Tavern tavern, String chatId, TavernTreeNode node) =>
-    tavern.selectSibling(chatId, node.nodeId, node.siblingIndex);
+    tavern.selectSibling(chatId, node.nodeId);
 
 class TavernBranchesPage extends ConsumerStatefulWidget {
   const TavernBranchesPage({super.key, required this.chatId});
@@ -220,6 +219,7 @@ class _TavernBranchesPageState extends ConsumerState<TavernBranchesPage> {
       message: l10n.tavernBranchDeleteMessage(count),
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     final String token;
     try {
       token = await _tavern.deleteFrom(widget.chatId, branch.first.nodeId);
@@ -240,17 +240,18 @@ class _TavernBranchesPageState extends ConsumerState<TavernBranchesPage> {
 
   Future<void> _switch(TavernBranch branch) async {
     final l10n = context.l10n;
-    final navigator = Navigator.of(context);
+    final page = ModalRoute.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await switchTavernBranch(_tavern, widget.chatId, branch.last);
     } on Object catch (e) {
-      messenger?.showBriefNotice(l10n.tavernBranchFailed('$e'));
+      if (page?.isCurrent == true) messenger?.showBriefNotice(l10n.tavernBranchFailed('$e'));
       return;
     }
+    if (page == null || !page.isCurrent) return;
     // Back to the story, now on that branch, felt as a swipe to another reply is.
-    unawaited(HapticFeedback.selectionClick());
-    if (mounted) navigator.pop();
+    Feel.tick();
+    page.navigator!.pop();
     messenger?.showBriefNotice(l10n.tavernBranchSwitched);
   }
 

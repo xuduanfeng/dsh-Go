@@ -50,7 +50,11 @@ std::string NativeDirectory(const std::string& path) {
 std::string File(const std::string& root, const char* relative) {
   std::error_code error;
   auto path = std::filesystem::canonical(root + "/" + relative, error);
+  if (error) {
+    fprintf(stderr, "[FILE-ERR] root=%s relative=%s error=%s\n", root.c_str(), relative, error.message().c_str());
+  }
   const std::string prefix = root + "/";
+  if (!error) fprintf(stderr, "[FILE-OK] root=%s relative=%s path=%s\n", root.c_str(), relative, path.string().c_str());
   Require(!error && path.string().compare(0, prefix.size(), prefix) == 0 &&
               std::filesystem::is_regular_file(path, error),
           "ERR_OHOS_HOST_RUNTIME_FILE", "A required runtime file is missing or outside the installed runtime");
@@ -143,7 +147,8 @@ void WakeCapture(int fd) {
 class Capture {
  public:
   Capture(std::function<void(const std::string&, std::string)> line,
-          std::function<bool()> check_stop, std::function<void(int)> set_stop_wake)
+          std::function<bool()> check_stop, std::function<void(int)> set_stop_wake,
+          const std::string& stderr_log)
       : line_(std::move(line)), check_stop_(std::move(check_stop)), set_stop_wake_(std::move(set_stop_wake)) {
     try {
       for (int i = 0; i != 2; ++i) {
@@ -161,11 +166,20 @@ class Capture {
       }
       std::fflush(stdout);
       std::fflush(stderr);
-      for (int i = 0; i != 2; ++i) {
-        Require(dup2(pipes_[i][1], i + 1) >= 0, "ERR_OHOS_HOST_STDIO", "Cannot route runtime output");
-        close(pipes_[i][1]); pipes_[i][1] = -1;
-        readers_[i] = std::thread([this, i] { Read(i); });
+      if (!stderr_log.empty()) {
+        const int log = open(stderr_log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+        Require(log >= 0, "ERR_OHOS_HOST_STDIO", "Cannot open node stderr log");
+        Require(dup2(log, 2) >= 0, "ERR_OHOS_HOST_STDIO", "Cannot route node stderr");
+        close(log);
+        close(pipes_[1][1]); pipes_[1][1] = -1;
+      } else {
+        Require(dup2(pipes_[1][1], 2) >= 0, "ERR_OHOS_HOST_STDIO", "Cannot route runtime output");
+        close(pipes_[1][1]); pipes_[1][1] = -1;
+        readers_[1] = std::thread([this, i = 1] { Read(i); });
       }
+      Require(dup2(pipes_[0][1], 1) >= 0, "ERR_OHOS_HOST_STDIO", "Cannot route runtime output");
+      close(pipes_[0][1]); pipes_[0][1] = -1;
+      readers_[0] = std::thread([this, i = 0] { Read(i); });
       set_stop_wake_(wakes_[0][1]);
     } catch (...) { Close(); throw; }
   }
@@ -391,7 +405,7 @@ void Host::Run(HostOptions options, StartNode start_node) {
           std::lock_guard<std::mutex> lock(mutex_);
           capture_wake_ = fd;
           if (stop_requested_) WakeCapture(capture_wake_);
-        });
+        }, options.dsh_home + "/node-stderr.log");
         // If stop arrived before the runner became active, do not initialize Node.
         bool canceled;
         { std::lock_guard<std::mutex> lock(mutex_); canceled = stop_requested_; }

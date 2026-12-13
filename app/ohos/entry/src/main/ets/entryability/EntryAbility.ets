@@ -4,6 +4,7 @@ import SecretsPlugin from '../plugins/SecretsPlugin';
 import AttachmentFilesPlugin from '../plugins/AttachmentFilesPlugin';
 import IslandsPlugin from '../plugins/IslandsPlugin';
 import NotifyPlugin from '../plugins/NotifyPlugin';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { FlutterAbility, FlutterEngine } from '@ohos/flutter_ohos';
 import ConnectivityPlugin from '../plugins/ConnectivityPlugin';
 import RemoteBackgroundPlugin from '../plugins/RemoteBackgroundPlugin';
@@ -39,16 +40,44 @@ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
 
 export default class EntryAbility extends FlutterAbility {
+  private static readonly onVoiceCallBackground = (ability: object, active: boolean): void => {
+    RuntimeController.setVoiceCallBackground(ability, active);
+  };
   private keyboardLog: OhosKeyboardLog = new OhosKeyboardLog();
   private remoteBackground?: RemoteBackgroundPlugin;
 
+  private static logWantParams(want: Want): void {
+    try {
+      const params: Record<string, Object> | undefined = want.parameters;
+      if (params === undefined) { hilog.info(0x3F00, 'EntryAbility', 'want params none'); return; }
+      const keys: string[] = Object.keys(params);
+      hilog.info(0x3F00, 'EntryAbility', 'want params keys=%{public}s', keys.join(','));
+      for (const key of keys) {
+        const value: Object | undefined = params[key];
+        let text: string = '';
+        if (typeof value === 'string') { text = value; }
+        else if (value !== undefined && value !== null) {
+          try { text = JSON.stringify(value); } catch (_error) { text = String(value); }
+        }
+        hilog.info(0x3F00, 'EntryAbility', 'want param %{public}s=%{public}s', key,
+          text.length > 900 ? text.substring(0, 900) : text);
+      }
+    } catch (error) {
+      hilog.error(0x3F00, 'EntryAbility', 'want params dump failed: %{public}s', String(error));
+    }
+  }
+
   onCreate(want: Want, launch: AbilityConstant.LaunchParam): void {
+    EntryAbility.logWantParams(want);
+    hilog.info(0x3F00, 'EntryAbility', 'want action=%{public}s type=%{public}s reason=%{public}s', want.action ?? '', want.type ?? '', launch.launchReasonMessage ?? '');
     HmsShareInbox.receive(this.context, want, launch);
     ShortcutsPlugin.receive(want, launch);
     super.onCreate(want, launch);
   }
 
   onNewWant(want: Want, launch: AbilityConstant.LaunchParam): void {
+    EntryAbility.logWantParams(want);
+    hilog.info(0x3F00, 'EntryAbility', 'want action=%{public}s type=%{public}s reason=%{public}s', want.action ?? '', want.type ?? '', launch.launchReasonMessage ?? '');
     HmsShareInbox.receive(this.context, want, launch);
     ShortcutsPlugin.receive(want, launch);
     super.onNewWant(want, launch);
@@ -107,8 +136,8 @@ export default class EntryAbility extends FlutterAbility {
     PictureShortcutPlugin.onBackground(this);
     this.keyboardLog.setForeground(false);
     this.keyboardLog.detach();
-    SpeechPlugin.onBackground(this);
-    CompanionVoicePlugin.onBackground(this);
+    SpeechPlugin.onDestroy(this);
+    CompanionVoicePlugin.onDestroy(this);
     StreamingAsrPlugin.onBackground(this);
     PastePlugin.onBackground(this);
     RuntimeController.onDestroy(this);
@@ -145,6 +174,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new PastePlugin())
     flutterEngine.getPlugins()?.add(new HmsSharePlugin())
     flutterEngine.getPlugins()?.add(new VoicePlugin())
+    SpeechPlugin.observeBackgroundCall(EntryAbility.onVoiceCallBackground)
     flutterEngine.getPlugins()?.add(new SpeechPlugin())
     flutterEngine.getPlugins()?.add(new CompanionVoicePlugin())
     flutterEngine.getPlugins()?.add(new StreamingAsrPlugin())

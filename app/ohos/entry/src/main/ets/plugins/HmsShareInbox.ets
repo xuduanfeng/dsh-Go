@@ -1,8 +1,10 @@
-// UNCOMPILED_HMS / 未在真机核实。EntryAbility 显式传递首次与后续 Want，普通启动不读取分享数据。
+// HMS ShareKit inbox (compiled via --hms-stubs; verify on device).
+// EntryAbility explicitly forwards first/subsequent Want; normal launches never read share data.
 import type { systemShare } from '@kit.ShareKit';
 import { ShareKit, loadShareKit } from './HmsKits';
 import common from '@ohos.app.ability.common';
 import Want from '@ohos.app.ability.Want';
+import hilog from '@ohos.hilog';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import fs from '@ohos.file.fs';
 import util from '@ohos.util';
@@ -89,7 +91,14 @@ export class HmsShareInbox {
   }
 
   static receive(context: common.UIAbilityContext, want: Want, launch: AbilityConstant.LaunchParam): boolean {
-    if (launch.launchReasonMessage !== 'ReasonMessage_SystemShare') return false;
+    // 真机实证（2026-12-11）：系统分享经 startAbilityAsCaller 送达时 launchReasonMessage
+    // 不是 ReasonMessage_SystemShare，只凭它判会全部拒收；改按 sendData action 判，
+    // 普通启动 action 是 main，不会进这里。
+    const isShare: boolean = launch.launchReasonMessage === 'ReasonMessage_SystemShare' ||
+      want.action === 'ohos.want.action.sendData' || want.action === 'ohos.want.action.send' || (want.type !== undefined && want.type !== '');
+    hilog.info(0x0000, 'HmsShareInbox', 'receive action=%{public}s reason=%{public}s share=%{public}s',
+      want.action ?? 'none', launch.launchReasonMessage ?? 'none', String(isShare));
+    if (!isShare) return false;
     const storage = new HmsShareStorage(context);
     if (HmsShareInbox.pending.length + HmsShareInbox.delivered.length >= 8) {
       HmsShareInbox.overflow = true; HmsShareInbox.flush(); return true;
@@ -104,18 +113,126 @@ export class HmsShareInbox {
     }
     HmsShareInbox.reading++;
     // 先保留到达顺序和在途额度；首次加载只影响真实分享，不等待 Dart ready。
-    try {
-      loadShareKit().then((kit: ShareKit): Promise<systemShare.SharedData> => kit.getSharedData(want)).then((data: systemShare.SharedData) => {
-        return HmsShareInbox.read(arrival, data.getRecords(), context.abilityInfo.bundleName);
-      }).catch(() => {
-        arrival.event = problem('unreadable');
-      }).finally(() => {
-        HmsShareInbox.reading--; HmsShareInbox.flush();
-      });
-    } catch (_error) {
-      HmsShareInbox.reading--; arrival.event = problem('unreadable'); HmsShareInbox.flush();
-    }
+    HmsShareInbox.readShare(arrival, want, context.abilityInfo.bundleName).catch((error: Error): void => {
+      hilog.error(0x0000, 'HmsShareInbox', 'share intake failed: %{public}s', String(error));
+      arrival.event = problem('unreadable');
+    }).finally(() => {
+      HmsShareInbox.reading--; HmsShareInbox.flush();
+    });
     return true;
+  }
+
+  // HMS ShareKit 在自签名侧载包里可能整个不可用（2026-12-12 真机：ReferenceError: Cannot find
+  // module '@hms.collaboration.systemShare'）。tshare 的 SharedData::WriteToWantParams 已把分享内容写进
+  // want.parameters，这里按旧式 want 分享的键名自己再解一份；两路都失败才报 unreadable。
+  private static async readShare(arrival: ShareArrival, want: Want, own: string): Promise<void> {
+    try {
+      const kit: ShareKit = await loadShareKit();
+      const data: systemShare.SharedData = await kit.getSharedData(want);
+      hilog.info(0x0000, 'HmsShareInbox', 'getSharedData records=%{public}d', data.getRecords().length);
+      await HmsShareInbox.read(arrival, data.getRecords(), own);
+      return;
+    } catch (error) {
+      hilog.error(0x0000, 'HmsShareInbox', 'getSharedData failed: %{public}s', String(error));
+    }
+    const records: systemShare.SharedRecord[] = HmsShareInbox.wantRecords(want);
+    hilog.info(0x0000, 'HmsShareInbox', 'want fallback records=%{public}d', records.length);
+    if (records.length === 0) { arrival.event = problem('unreadable'); return; }
+    await HmsShareInbox.read(arrival, records, own);
+  }
+
+  private static wantText(params: Record<string, Object>, keys: string[]): string | null {
+    for (const key of keys) {
+      const value: Object | undefined = params[key];
+      if (typeof value === 'string' && value.trim().length > 0) return value;
+    }
+    return null;
+  }
+
+  private static wantStrings(params: Record<string, Object>, keys: string[]): string[] {
+    const values: string[] = [];
+    for (const key of keys) {
+      const value: Object | undefined = params[key];
+      if (typeof value === 'string' && value.length > 0) { values.push(value); continue; }
+      if (Array.isArray(value)) {
+        const items: Object[] = value as Object[];
+        for (const item of items) {
+          if (typeof item === 'string' && item.length > 0) values.push(item);
+        }
+      }
+    }
+    return values;
+  }
+
+  // 系统分享面板（tshare/SCB）把共享数据序列化进 ability.picker.records：外层键是 UTD，值是记录数组；
+  // 每条记录用序号键存字段（2026-12-13 真机实测 general.hyperlink：
+  // {"general.hyperlink":[{"0":0,"2":"https://...","4":"标题","5":"摘要","7":{...}}]} ⇒ 2=载荷、4=标题、5=描述）。
+  private static pickerRecords(params: Record<string, Object>): systemShare.SharedRecord[] {
+    const records: systemShare.SharedRecord[] = [];
+    const raw: Object | undefined = params['ability.picker.records'];
+    if (raw === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) return records;
+    const byUtd: Record<string, Object> = raw as Record<string, Object>;
+    for (const utd of Object.keys(byUtd)) {
+      const value: Object | undefined = byUtd[utd];
+      const items: Object[] = Array.isArray(value) ? value as Object[] : [];
+      for (const item of items) {
+        if (item === null || typeof item !== 'object') continue;
+        const obj: Record<string, Object> = item as Record<string, Object>;
+        const payload: string = HmsShareInbox.recordField(obj, '2');
+        if (payload.length === 0) continue;
+        const title: string = HmsShareInbox.recordField(obj, '4');
+        const description: string = HmsShareInbox.recordField(obj, '5');
+        const record: systemShare.SharedRecord = { utd: utd };
+        if (payload.startsWith('file://')) record.uri = payload;
+        else record.content = payload;
+        if (title.length > 0) record.title = title;
+        if (description.length > 0) record.description = description;
+        records.push(record);
+      }
+    }
+    return records;
+  }
+
+  private static recordField(obj: Record<string, Object>, key: string): string {
+    const value: Object | undefined = obj[key];
+    return typeof value === 'string' ? value : '';
+  }
+
+  private static wantRecords(want: Want): systemShare.SharedRecord[] {
+    const records: systemShare.SharedRecord[] = [];
+    const params: Record<string, Object> = want.parameters ?? {};
+    const shared: systemShare.SharedRecord[] = HmsShareInbox.pickerRecords(params);
+    if (shared.length > 0) {
+      hilog.info(0x0000, 'HmsShareInbox', 'picker records=%{public}d', shared.length);
+      for (const record of shared) records.push(record);
+      return records;
+    }
+    const subject: string | null = HmsShareInbox.wantText(params,
+      ['ohos.extra.param.key.contentTitle', 'title', 'subject']);
+    const text: string | null = HmsShareInbox.wantText(params,
+      ['shareText', 'ohos.want.params.TEXT', 'ohos.extra.param.key.shareText', 'content']);
+    const uris: string[] = HmsShareInbox.wantStrings(params,
+      ['ohos.extra.param.key.stream', 'ability.params.stream']);
+    const fallbackUri: string = typeof want.uri === 'string' ? want.uri : '';
+    if (text !== null) {
+      const trimmed: string = text.trim();
+      const record: systemShare.SharedRecord = {
+        utd: trimmed.startsWith('http://') || trimmed.startsWith('https://') ? 'general.hyperlink' : 'general.text',
+        content: text
+      };
+      if (subject !== null) record.title = subject;
+      records.push(record);
+    } else if (uris.length === 0 && fallbackUri.length > 0) {
+      const record: systemShare.SharedRecord = { utd: 'general.hyperlink', content: fallbackUri };
+      if (subject !== null) record.title = subject;
+      records.push(record);
+    }
+    for (const uri of uris) {
+      const record: systemShare.SharedRecord = { utd: 'general.file', uri: uri };
+      if (subject !== null) record.title = subject;
+      records.push(record);
+    }
+    return records;
   }
 
   private static async read(arrival: ShareArrival, records: systemShare.SharedRecord[], own: string): Promise<void> {
