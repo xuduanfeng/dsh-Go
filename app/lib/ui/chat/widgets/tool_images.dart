@@ -87,7 +87,9 @@ ImageProvider? _watchToolImage(
   if (image.attachment case final attachment?) {
     if (attachment.attachmentId.isEmpty || (attachment.bytes ?? 0) > maxThumbnailBytes) return null;
     final bytes = ref.watch(sessionImageProvider((sessionId, attachment))).value;
-    if (bytes != null && bytes.length <= maxThumbnailBytes) return MemoryImage(bytes);
+    if (bytes != null && bytes.length <= maxThumbnailBytes) {
+      return ResizeImage(MemoryImage(bytes), width: _toolDecodeWidth, policy: ResizeImagePolicy.fit);
+    }
     return null;
   }
   if (resolvedPath case final path?) {
@@ -105,6 +107,9 @@ ImageProvider? _watchToolImage(
 /// tile/grid. When [inline] is true (directly beneath a `read_image` / image
 /// `read` row), a single image renders at its natural aspect ratio (bounded to
 /// 280dp tall) without a letterboxed grey well.
+/// Widest a tool tile is drawn: two columns on a 360 dp phone at 3x.
+const _toolDecodeWidth = 720;
+
 class ToolImages extends ConsumerWidget {
   const ToolImages({super.key, required this.view, this.inline = false});
 

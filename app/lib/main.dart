@@ -25,6 +25,13 @@ Future<void> main() => runWithFrameProbe(_startApp);
 Future<void> _startApp() async {
   if (!frameProbeEnabled) SteadyFrameBinding();
   WidgetsFlutterBinding.ensureInitialized();
+  // Phones run out of per-app memory long before Flutter's defaults (1000 images /
+  // 100 MB of decoded bitmaps). A timeline with a handful of phone screenshots
+  // decoded at full resolution then dies with THREAD_BLOCK_6S: the system kills a
+  // main thread stuck in GC (2026-12-13, dsh-Go 1.8.2). Keep the cache small and
+  // let ResizeImage decode at the size things are drawn.
+  PaintingBinding.instance.imageCache.maximumSize = 120;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 32 << 20;
   appErrorCapture.install();
   // The first frame is already in the chosen language (设置 → 语言), and is the launch
   // window's own picture (启动画面, lib/launch/launch_state.dart).

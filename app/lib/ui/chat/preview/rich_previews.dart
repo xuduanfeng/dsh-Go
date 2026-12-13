@@ -767,6 +767,7 @@ class _AudioCover extends StatelessWidget {
                   child: Image.memory(
                     picture,
                     fit: BoxFit.cover,
+                    cacheWidth: 720,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => placeholder,
                   ),
