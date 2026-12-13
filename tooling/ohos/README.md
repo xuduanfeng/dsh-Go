@@ -26,3 +26,7 @@ HarmonyOS 严格 ArkTS 检查、HAP 打包审计、依赖修补与全量门禁�
 
 - 仅用于公开 OpenHarmony SDK 下运行 `check-arkts.sh --hms-stubs` 静态编译调用方（覆盖 Share、Speech/TTS、PDF、Scan Kit 与 AppGallery Kit `productViewManager`）。
 - 准备脚本在私有工作副本展开声明，绝不改写原 SDK 且拒绝覆盖原 SDK 已有同名声明。编译 0 错误仅记为 `UNCOMPILED_HMS`，不代表官方 HMS SDK 编译或真机行为。定向测试：`python3 tooling/ohos/tests/prepare-hms-sdk.test.py`。
+
+## 自建 HAP 的伙伴素材包
+
+伙伴运行库（Live2D Cubism Core）是专有资产，**不入仓库**，公开 CI 产物因此是 `-nopack`。自行构建请自备**已获合法授权**的 `whale-girl.zip`，用 `bundle-companion-pack.py --aot <AOT> --pack <zip> --out <新AOT>` 注入后再打包；否则 App 里「伙伴小屋 → 创意工坊」获取角色包会报运行库缺失。

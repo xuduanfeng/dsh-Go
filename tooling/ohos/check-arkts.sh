@@ -122,6 +122,10 @@ if [ "$FULL" = 1 ]; then
       "$NATIVE/libdsh_flock.so" "$NATIVE/libdsh_require_builtin.so" "$NODE_HEADERS/node_api.h"; do
     [ -f "$file" ] || die "$file is missing"
   done
+  # 伙伴运行库是专有资产、不入仓库：AOT 里没有它时只提示，不阻断（公开 CI 产物即 nopack）。
+  if ! grep -qa 'assets/companion/whale-girl.zip' "$AOT/flutter_assets/AssetManifest.bin" 2>/dev/null; then
+    echo "check-arkts: warning: AOT 未含伙伴素材包 assets/companion/whale-girl.zip；打出的 HAP 在「伙伴小屋→创意工坊」获取角色包会报运行库缺失（自建请用 tooling/ohos/bundle-companion-pack.py 注入）" >&2
+  fi
   # Dart hooks built the AOT's native assets for another libc; each needs its OH build here.
   python3 -I -B "$REPO/tooling/ohos/native_assets.py" --aot "$AOT" --native "$NATIVE" >/dev/null ||
     die "--native lacks an OH build of the AOT's native assets (see above)"
