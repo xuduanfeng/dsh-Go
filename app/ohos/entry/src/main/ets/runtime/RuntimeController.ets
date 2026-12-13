@@ -709,7 +709,7 @@ export class RuntimeController {
 
   async start(env: Map<string, Object> | null, phoneStorage: boolean, mode: string | null, visualReplies: boolean): Promise<void> {
     validateStartOptions(phoneStorage, mode);
-    const environment = validateEnvironment(env);
+    const environment = validateEnvironment(env); environment["DSH_LINK_PROBE"] = "1";
     const native = nativeHostState();
     if (this.pending === 'start') return;
     if (this.pending !== null) throw new RuntimeChannelError('start_busy', '运行时正在安装。');
@@ -776,6 +776,7 @@ export class RuntimeController {
       }
       if (!(error instanceof RuntimeChannelError && error.code === 'ohos_start_cancelled')) {
         this.lastError = error instanceof RuntimeChannelError ? error.message : '本机引擎启动失败，请检查随包原生库和运行时。';
+        console.error('[DSH-START] ' + String(this.lastError) + ' | ' + String(error) + ' | ' + String((error as Error)?.message));
       }
       throw error as Error;
     } finally {

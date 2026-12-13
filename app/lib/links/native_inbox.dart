@@ -34,12 +34,18 @@ class NativeInbox<T> {
   Stream<T> get stream => _controller.stream;
 
   Future<void> _ready() async {
-    try {
-      await channel.invokeMethod<bool>('ready');
-    } on MissingPluginException {
-      // No native side: nothing arrives.
-    } on PlatformException {
-      // Same.
+    // ready 可能因二次 attach（binding 更换）返回 false，或原生暂未就绪而抛异常；
+    // 有限次重试，避免 Dart 只发一次 ready 而 pending 永久滞留。
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final ok = await channel.invokeMethod<bool>('ready');
+        if (ok == true) return;
+      } on MissingPluginException {
+        return; // No native side: nothing arrives.
+      } on PlatformException {
+        // Retry below.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     }
   }
 

@@ -70,7 +70,7 @@ class FailureCardModel {
         return FailureCardModel(
           title: appL10n.phoneFailureLaunch,
           body: tawcRecoveryAvailable ? appL10n.phoneFailureTawcHint : appL10n.phoneFailureLaunchHint,
-          detail: f.causeUnknown ? null : f.summary,
+          detail: f.summary,
           primary: tawcRecoveryAvailable ? FailureAction.retryWithTawcroot : FailureAction.retry,
           secondary: [
             if (tawcRecoveryAvailable) FailureAction.retry,

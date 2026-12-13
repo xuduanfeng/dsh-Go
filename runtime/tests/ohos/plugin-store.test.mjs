@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { constants, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { constants, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, readdirSync, renameSync, rmSync, symlinkSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -158,6 +158,34 @@ test('refuses symlinked store and metadata paths without writing their targets',
   symlinkSync(join(outside, 'package.json'), join(dir, 'package.json'));
   assert.throws(() => beginTransaction(dir), /普通文件/);
   assert.deepEqual(manifest(outside).dependencies, {});
+});
+
+test('scoped install creates parents, replaces managed copies and rolls back the published copy', t => {
+  const dir = fixture(t);
+  const stageScoped = (transaction, version) => {
+    const generation = transaction.newGeneration(), pkg = join(generation, 'pkg');
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@fixture/scoped-plugin', version }));
+    writeFileSync(join(pkg, 'value.txt'), version);
+    return pkg;
+  };
+  const installed = join(dir, 'node_modules/@fixture/scoped-plugin');
+  let transaction = beginTransaction(dir);
+  transaction.publish('@fixture/scoped-plugin', stageScoped(transaction, '1.0.0'));
+  assert.equal(readFileSync(join(installed, 'value.txt'), 'utf8'), '1.0.0');
+  assert.equal(lstatSync(installed).isSymbolicLink(), false);
+  transaction.finish(false);
+  assert.equal(existsSync(installed), false);
+
+  transaction = beginTransaction(dir);
+  transaction.publish('@fixture/scoped-plugin', stageScoped(transaction, '2.0.0'));
+  transaction.finish(true);
+  assert.equal(readFileSync(join(installed, 'value.txt'), 'utf8'), '2.0.0');
+
+  transaction = beginTransaction(dir);
+  transaction.publish('@fixture/scoped-plugin', stageScoped(transaction, '3.0.0'));
+  transaction.finish(true);
+  assert.equal(readFileSync(join(installed, 'value.txt'), 'utf8'), '3.0.0');
 });
 
 // The production source is copied verbatim except for its node:fs import

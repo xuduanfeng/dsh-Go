@@ -198,13 +198,19 @@ export async function runProfileOperation(context, args, options) {
     }
     return { exitCode: 0, output: output.toString('utf8'), truncated, logPath };
   } catch (error) {
+    const probe = globalThis[Symbol.for('dsh.go.ohos.linkProbe')];
+    probe?.('plugins.install.failed', {
+      code: error.code ?? null, syscall: error.syscall ?? null,
+      path: error.path ?? null, dest: error.dest ?? null,
+      frame: String(error.stack ?? '').split('\n')[1]?.trim() ?? null,
+    });
     // Restore before returning a retryable network failure to the manager.
     tx.rollbackAttempt();
     timedOut = error.name === 'TimeoutError';
     const controlled = /^ERR_(?:OHOS_PLUGIN_|PNPM_)/.test(error.code ?? '');
     const message = controlled ? `${error.code}: ${error.message}` :
       timedOut ? 'ERR_PNPM_META_FETCH_FAIL: Package operation timed out' :
-      error.name === 'AbortError' ? 'Package operation cancelled' : `Package operation failed (${error.code ?? 'invalid-data'})`;
+      error.name === 'AbortError' ? 'Package operation cancelled' : `Package operation failed (${error.code ?? 'invalid-data'})${error.syscall || error.path ? ` [${error.syscall ?? '?'} ${error.path ?? '?'}]` : ''}`;
     await emit(message + '\n', 'stderr');
     return { exitCode: 1, output: output.toString('utf8'), truncated, logPath, ...(timedOut ? { timedOut: true } : {}) };
   } finally { await log.close(); }
