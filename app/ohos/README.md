@@ -50,6 +50,7 @@ DSH_NODE_HEADERS=/path/to/node-v24.22.1/src \
 
 - Release 页面的 HAP 是 **unsigned** 的：仓库不保存任何签名材料（证书、Profile、p12 密钥都不入库），所以别人下载后不能直接安装。
 - 安装顺序：先按下面的「签名」小节用 AGC 调试证书签一遍，再 `hdc install`；或者在文件管理器中打开签名后的 HAP。
+- 伙伴素材包（工坊角色包所需的 Live2D 运行库）是专有资产，**不入仓库**；公开 CI 产物因此是 `-nopack.hap`（`.github/workflows/ohos-hap.yml` 注释原文：`no licensed companion pack; release maintainers inject whale-girl.zip locally before publishing.`）。某个 Release 的 HAP 是否内置该素材包，以该 Release 的说明为准。
 
 ## 现状
 
