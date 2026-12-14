@@ -219,6 +219,7 @@ companion-find-drafts-files.diff
 companion-read-file-capacity.diff
 companion-compare-output-window.diff
 companion-screen-image.diff
+provider-image-side-limit.diff
 companion-initial-provider-rejection.diff
 companion-screen-piai-image.diff
 companion-agent-model-call.diff
@@ -292,4 +293,3 @@ ohos-mcp-start-close.diff
 ohos-jobs-active.diff
 ohos-piai-text-preabort.diff
 ohos-inspector-unavailable.diff
-provider-image-side-limit.diff

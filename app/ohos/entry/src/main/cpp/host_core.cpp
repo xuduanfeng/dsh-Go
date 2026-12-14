@@ -316,6 +316,7 @@ void Host::Start(HostOptions options, StartNode start_node, StopNode stop_node) 
   File(options.runtime_root, "runtime/ohos/capabilities/index.mjs");
   File(options.runtime_root, "runtime/bridge/dsh-go-bridge/lib/index.js");
   File(options.runtime_root, "runtime/ohos/process/child-process.mjs");
+  File(options.runtime_root, "runtime/ohos/icu/icudt78l.dat");
   std::lock_guard<std::mutex> lock(mutex_);
   Require(!state_.consumed, "ERR_OHOS_HOST_ALREADY_STARTED", "Restart the application before starting Node again");
   for (const auto& [key, value] : options.env) {
@@ -382,6 +383,9 @@ void Host::Run(HostOptions options, StartNode start_node) {
       environment.Set("DSH_GO_OHOS_NATIVE_LIBRARY_DIR", options.native_library_dir);
       environment.Set("DSH_GO_OHOS_LINUX_DIRECTORY", options.linux_directory);
       environment.Set("DSH_PERMISSION_MODE", mode);
+      // The OHOS libnode is built with small-icu (no brkitr data); load the full
+      // ICU data shipped in the immutable runtime so Intl.Segmenter works.
+      environment.Set("NODE_ICU_DATA", options.runtime_root + "/runtime/ohos/icu");
       std::vector<std::string> argv{"dsh-node", "--jitless", "--import",
         File(options.runtime_root, "runtime/ohos/preload.mjs"),
         File(options.runtime_root, "node_modules/@deepseek-ai/dsh/lib/bin.js")};

@@ -27,7 +27,7 @@ export function validPayloadPath(path: string): boolean {
     !path.split('/').some((part: string) => part === '' || part === '.' || part === '..') && !/(?:\.node|\.so(?:\.\d+)*)$/i.test(path);
 }
 
-export function validateManifest(manifest: RuntimeManifest): RuntimeManifest {
+export function validateManifest(manifest: RuntimeManifest, requireEntries: boolean = true): RuntimeManifest {
   if (manifest.schema !== 1 || typeof manifest.runtimeVersion !== 'string' ||
       manifest.runtimeVersion.length === 0 || typeof manifest.dshVersion !== 'string' ||
       manifest.nodeVersion !== '24.22.1' || !Array.isArray(manifest.files) || manifest.files.length === 0) {
@@ -48,12 +48,15 @@ export function validateManifest(manifest: RuntimeManifest): RuntimeManifest {
       if (paths.has(parent)) throw new RuntimeChannelError('ohos_manifest_invalid', '运行时清单的文件与目录路径冲突。');
     }
   }
-  for (const entry of ['node_modules/@deepseek-ai/dsh/lib/bin.js', 'runtime/ohos/preload.mjs',
-    'runtime/ohos/process/index.mjs', 'runtime/ohos/process/sandbox.mjs',
-    'runtime/ohos/lifecycle/index.mjs', 'runtime/ohos/phone/index.mjs',
-    'runtime/ohos/capabilities/index.mjs',
-    'runtime/bridge/dsh-go-bridge/lib/index.js', 'runtime/ohos/process/child-process.mjs']) {
-    if (!paths.has(entry)) throw new RuntimeChannelError('ohos_manifest_invalid', '运行时缺少固定启动入口。');
+  if (requireEntries) {
+    for (const entry of ['node_modules/@deepseek-ai/dsh/lib/bin.js', 'runtime/ohos/preload.mjs',
+      'runtime/ohos/process/index.mjs', 'runtime/ohos/process/sandbox.mjs',
+      'runtime/ohos/lifecycle/index.mjs', 'runtime/ohos/phone/index.mjs',
+      'runtime/ohos/capabilities/index.mjs',
+      'runtime/bridge/dsh-go-bridge/lib/index.js', 'runtime/ohos/process/child-process.mjs',
+      'runtime/ohos/icu/icudt78l.dat']) {
+      if (!paths.has(entry)) throw new RuntimeChannelError('ohos_manifest_invalid', '运行时缺少固定启动入口。');
+    }
   }
   return manifest;
 }
@@ -61,7 +64,7 @@ export function validateManifest(manifest: RuntimeManifest): RuntimeManifest {
 export function validateEnvironment(env: Map<string, Object> | null): Record<string, string> {
   const result: Record<string, string> = {};
   if (env === null) return result;
-  const reserved = ['NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'DSH_HOME', 'DSH_AGENTS_HOME',
+  const reserved = ['NODE_OPTIONS', 'NODE_PATH', 'NODE_ICU_DATA', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'DSH_HOME', 'DSH_AGENTS_HOME',
     'NODE_COMPILE_CACHE', 'HOME', 'TMPDIR'];
   env.forEach((value: Object, key: string) => {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || value.includes('\0') ||
@@ -201,7 +204,8 @@ export class RuntimeInstaller {
   private async readInstalled(): Promise<RuntimeManifest> {
     const text = await this.storage.readText(this.base + '/installed.json');
     try {
-      return validateManifest(JSON.parse(text) as RuntimeManifest);
+      // Older installed records predate newly bundled entries; only the new payload must carry every entry.
+      return validateManifest(JSON.parse(text) as RuntimeManifest, false);
     } catch (_) {
       throw new RuntimeChannelError('ohos_install_record_invalid',
         '运行时安装记录已损坏，无法安全重试安装。请先备份需要保留的数据，再选择“重置运行环境”并重新打开应用。');

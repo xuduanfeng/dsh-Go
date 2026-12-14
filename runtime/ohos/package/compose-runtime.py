@@ -6,6 +6,7 @@ Native libraries are separate HAP libs inputs. This does not build or sign a HAP
 from __future__ import annotations
 
 import argparse
+import bz2
 import fnmatch
 import hashlib
 import importlib.util
@@ -27,6 +28,10 @@ MAX_DIRECTORY = 32 * 1024 * 1024
 MAX_MANIFEST = 16 * 1024 * 1024
 MAX_NAME = 4096
 MAX_FILE = 512 * 1024 * 1024
+# Full ICU data shipped at runtime (Node small-icu loads it via NODE_ICU_DATA).
+# Pinned to the official Node 24.22.1 deps/icu-small input, including brkitr.
+ICU_ARCHIVE_SHA256 = '7886df66f292144209d4ed19086d7d59695798cd5d91a16b4a8445eff5422f30'
+ICU_DATA_SHA256 = 'f294f56707f4bbbc669d291ff537f632eb8d363a8ea60b70b091cdf273ea0499'
 
 
 def digest(data: bytes) -> str:
@@ -477,6 +482,16 @@ def assemble(args):
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
         for name in ('preload.mjs', 'node-version.json'):
             composer.add(source_runtime / name, repo, 'repository', 'runtime/ohos/' + name)
+        icu_archive = source_runtime / 'icu/icudt78l.dat.bz2'
+        if file_digest(icu_archive) != ICU_ARCHIVE_SHA256:
+            raise ValueError('ICU data archive differs from the pinned Node 24.22.1 full icudt78l.dat.bz2')
+        icu_data = staging / 'icu/icudt78l.dat'
+        icu_data.parent.mkdir(parents=True, exist_ok=True)
+        with bz2.open(icu_archive, 'rb') as icu_source, icu_data.open('wb') as icu_target:
+            shutil.copyfileobj(icu_source, icu_target, 1024 * 1024)
+        if file_digest(icu_data) != ICU_DATA_SHA256:
+            raise ValueError('ICU data differs from the pinned full icudt78l.dat')
+        composer.add(icu_data, icu_data.parent, 'generated-ohos-icu', 'runtime/ohos/icu/icudt78l.dat')
         composer.add(source_runtime / 'linux/native/THIRD-PARTY-NOTICES.txt', repo, 'repository',
                      'runtime/ohos/licenses/tinyemu-2019-12-21-NOTICES.txt')
         helper = source_runtime / 'native/hap-loader'

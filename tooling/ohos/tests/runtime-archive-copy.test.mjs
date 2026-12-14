@@ -25,6 +25,7 @@ const baseFiles = {
   'runtime/ohos/capabilities/index.mjs': 'fixture capabilities',
   'runtime/bridge/dsh-go-bridge/lib/index.js': 'fixture bridge',
   'runtime/ohos/process/child-process.mjs': 'fixture child-process',
+  'runtime/ohos/icu/icudt78l.dat': 'fixture icu',
 };
 const sha = bytes => createHash('sha256').update(Buffer.from(bytes)).digest('hex');
 

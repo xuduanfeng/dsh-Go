@@ -115,8 +115,8 @@
     "companion-initial-provider-rejection.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
-          "after": "617b099af94acb3ce27943b5a63dfd6f8c65281d08f320910b0d74df325b8a2f",
-          "before": "4bb17cac3768f19be0f9ea303cfdfb0ce78424003a12ab5a3179ee41b4aa0feb"
+          "after": "ece582ce35081cc3738220e4790a3691b21827b831fc67d065a32b9807becda9",
+          "before": "469d0fae26eceaf9d24f62cc42e72113674f2bdaba52a8ae2ca092100f1c45f2"
         }
       }
     },
@@ -3747,6 +3747,7 @@
       "companion-read-file-capacity.diff",
       "companion-compare-output-window.diff",
       "companion-screen-image.diff",
+      "provider-image-side-limit.diff",
       "companion-initial-provider-rejection.diff",
       "companion-screen-piai-image.diff",
       "companion-agent-model-call.diff",
@@ -3818,8 +3819,7 @@
       "ohos-mcp-start-close.diff",
       "ohos-jobs-active.diff",
       "ohos-piai-text-preabort.diff",
-      "ohos-inspector-unavailable.diff",
-      "provider-image-side-limit.diff"
+      "ohos-inspector-unavailable.diff"
     ]
   }
 }
