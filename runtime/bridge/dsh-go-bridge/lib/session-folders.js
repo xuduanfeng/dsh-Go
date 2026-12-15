@@ -257,6 +257,7 @@ function writeState(file, state) {
 export function createSessionFolders(ctx, { readBody, send, dir = sessionFoldersDir() }) {
   const file = join(dir, "session-folders.json");
   const listeners = new Set();
+  const subscribers = new Set();
   let state; // lazily loaded
 
   const ensureLoaded = () => (state ??= readState(file));
@@ -266,6 +267,10 @@ export function createSessionFolders(ctx, { readBody, send, dir = sessionFolders
     const frame = `event: replace\ndata: ${JSON.stringify(snapshot())}\n\n`;
     for (const res of listeners) {
       try { res.write(frame); } catch { listeners.delete(res); }
+    }
+    const snap = snapshot();
+    for (const fn of subscribers) {
+      try { fn(snap); } catch { /* listener must not break writes */ }
     }
   };
 
@@ -303,6 +308,20 @@ export function createSessionFolders(ctx, { readBody, send, dir = sessionFolders
   };
 
   return {
+    /** In-process API for plugins (`ctx.get("sessionFolders")`). */
+    api: {
+      get() {
+        ensureLoaded();
+        return snapshot();
+      },
+      apply(body) {
+        return applyBody(body);
+      },
+      subscribe(fn) {
+        subscribers.add(fn);
+        return () => subscribers.delete(fn);
+      },
+    },
     async handle(req, res, path) {
       if (path !== ROOT && !path.startsWith(`${ROOT}/`)) return false;
       if (path === ROOT) {
