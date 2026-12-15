@@ -509,8 +509,13 @@ export function apply(ctx, config) {
     let sessionDeletionPromise;
     let sessionFoldersPromise;
     const getSessionFolders = () => sessionFoldersPromise ??= import("./session-folders.js")
-      .then(({ createSessionFolders }) => createSessionFolders(webCtx, { readBody, send }))
+      .then(({ createSessionFolders }) => {
+        const service = createSessionFolders(webCtx, { readBody, send });
+        if (!webDisposed) webCtx.provide?.("sessionFolders", service.api);
+        return service;
+      })
       .catch((error) => { sessionFoldersPromise = undefined; throw error; });
+    getSessionFolders().catch((error) => webCtx.logger?.warn?.(error));
     let speechRoutes;
     let speechRoutesPromise;
     let companionRoutes;
