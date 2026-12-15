@@ -52,7 +52,7 @@ const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.u
 const CAPABILITIES = [
   "inventory", "occupancy", "native-ui", "native-stream", "native-media", "native-files",
   "plugin-config", "session-deletion", "companion", "companion-prompt-context", "companion-recall", "companion-signals",
-  "speech", "exec-hosts", "agent-backends",
+  "speech", "exec-hosts", "agent-backends", "session-folders",
 ];
 const ORIGINAL = Symbol.for("cordis.original");
 const GUARDED = Symbol.for("dsh-go.guarded");
@@ -70,6 +70,7 @@ const int = (v) => Math.round(num(v));
 
 const PLUGIN_CONFIG_BASE = `${PREFIX}/v1/plugin-config`;
 const SESSIONS_ROOT = `${PREFIX}/v1/sessions`;
+const SESSION_FOLDERS_ROOT = `${PREFIX}/v1/session-folders`;
 const SPEECH_ROOT = `${PREFIX}/v1/speech`;
 const COMPANION_ROOT = `${PREFIX}/v1/companion`;
 const COMPANION_TASKS_ROOT = `${COMPANION_ROOT}/tasks`;
@@ -506,6 +507,10 @@ export function apply(ctx, config) {
     let webDisposed = false;
     let pluginConfigPromise;
     let sessionDeletionPromise;
+    let sessionFoldersPromise;
+    const getSessionFolders = () => sessionFoldersPromise ??= import("./session-folders.js")
+      .then(({ createSessionFolders }) => createSessionFolders(webCtx, { readBody, send }))
+      .catch((error) => { sessionFoldersPromise = undefined; throw error; });
     let speechRoutes;
     let speechRoutesPromise;
     let companionRoutes;
@@ -592,6 +597,9 @@ export function apply(ctx, config) {
         const body = await readBody(req, 16).catch(() => null);
         if (body?.toString() !== "on" && body?.toString() !== "off") return send(res, 400);
         return send(res, 200, usage.pull(body.toString() === "on"));
+      }
+      if (path === SESSION_FOLDERS_ROOT || path.startsWith(`${SESSION_FOLDERS_ROOT}/`)) {
+        if (await (await getSessionFolders()).handle(req, res, path)) return;
       }
       if (path === `${SESSIONS_ROOT}/deletion` || path === `${SESSIONS_ROOT}/delete`) {
         if (await (await getSessionDeletion()).handle(req, res, path)) return;
