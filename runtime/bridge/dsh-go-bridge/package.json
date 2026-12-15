@@ -17,6 +17,7 @@
     "lib/web-array.js",
     "lib/session-deletion.js",
     "lib/speech.js",
+    "lib/session-folders.js",
     "lib/usage.js",
     "lib/config-source.js",
     "lib/client.js",
