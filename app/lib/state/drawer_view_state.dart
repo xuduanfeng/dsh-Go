@@ -12,12 +12,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:flutter/widgets.dart' show StringCharacters;
+import 'package:flutter/widgets.dart' show StringCharacters, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'bots_state.dart';
+import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
@@ -156,6 +157,8 @@ class DrawerViewController extends Notifier<DrawerView> {
   String _key = '';
   Future<void> _loading = Future.value();
   int _seq = 0;
+  int? _revision;
+  bool _hostBacked = false;
 
   /// Preferences key of [host]'s view.
   static String keyFor(HostRef host) => 'drawer.view.${host.kind.name}.${host.id}';
@@ -167,22 +170,119 @@ class DrawerViewController extends Notifier<DrawerView> {
   DrawerView build() {
     final key = keyFor(ref.watch(activeHostProvider));
     _key = key;
-    _loading = _load(key);
+    _revision = null;
+    _hostBacked = false;
+    _loading = Future<void>(() => _load(key));
+    // A host connection may arrive after the first build: adopt the host's
+    // folders (or migrate a local copy onto it) once the bridge is reachable.
+    if (_canUseConnection()) {
+      ref.listen(activeConnectionProvider.select((c) => c.value?.client), (_, client) {
+        if (client != null && _key == key && !_hostBacked) _loading = _load(key);
+      });
+    }
     return const DrawerView();
   }
 
   /// Completes once the stored view has loaded.
   Future<void> ready() => _loading;
 
+  /// Plain unit tests build providers without a Flutter binding (and so without
+  /// a connection): the drawer then stays on its local preferences.
+  static bool _canUseConnection() {
+    try {
+      WidgetsBinding.instance;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  DshClient? _client() {
+    if (!_canUseConnection()) return null;
+    try {
+      return ref.read(activeConnectionProvider).value?.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _load(String key) async {
+    final client = _client();
+    if (client != null && client.canReachDshGo) {
+      final host = await _readHost(client);
+      if (host != null) {
+        if (_key != key) return;
+        final hostView = DrawerView.fromJson(host.view);
+        final local = await _readPrefs(key);
+        if (_isEmptyView(hostView) && local != null && !_isEmptyView(local)) {
+          await _migrate(key, client, host, local);
+          return;
+        }
+        _revision = host.revision;
+        _hostBacked = true;
+        state = hostView;
+        return;
+      }
+    }
+    await _loadLocal(key);
+  }
+
+  /// The Host's folder view, or null when it has no bridge route (older bridge,
+  /// 404) or is unreachable (relay tunnel) — the caller keeps its local copy.
+  Future<SessionFoldersSnapshot?> _readHost(DshClient client) async {
+    try {
+      return await client.readSessionFolders();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _isEmptyView(DrawerView view) => view.folders.isEmpty && view.sort == DrawerSort.activity;
+
+  Future<DrawerView?> _readPrefs(String key) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(key);
-      if (_key != key || state.loaded) return;
-      state = raw == null ? const DrawerView(loaded: true) : DrawerView.fromJson(jsonDecode(raw));
+      if (raw == null) return null;
+      return DrawerView.fromJson(jsonDecode(raw));
     } catch (_) {
-      // No preferences backend (tests) or a damaged entry: start empty.
-      if (_key == key && !state.loaded) state = const DrawerView(loaded: true);
+      return null;
+    }
+  }
+
+  Future<void> _loadLocal(String key) async {
+    final view = await _readPrefs(key);
+    if (_key != key || state.loaded) return;
+    state = view ?? const DrawerView(loaded: true);
+  }
+
+  /// First contact with an empty Host view: push the local folders up once
+  /// (the prefs entry stays as a backup, never deleted here).
+  Future<void> _migrate(String key, DshClient client, SessionFoldersSnapshot host, DrawerView local) async {
+    final ops = <Map<String, Object?>>[
+      for (final f in local.folders)
+        {
+          'op': 'createFolder',
+          'id': f.id,
+          'name': f.name,
+          if (f.tint != null) 'tint': f.tint,
+          if (f.emoji != null) 'emoji': f.emoji,
+          if (f.collapsed) 'collapsed': true,
+          'sessions': f.sessionIds,
+        },
+      if (local.sort != DrawerSort.activity) {'op': 'setSort', 'sort': local.sort.name},
+    ];
+    try {
+      final snapshot = ops.isEmpty
+          ? host
+          : await client.applySessionFolders(baseRevision: host.revision, operations: ops);
+      if (_key != key) return;
+      _revision = snapshot.revision;
+      _hostBacked = true;
+      state = DrawerView.fromJson(snapshot.view);
+    } catch (_) {
+      if (_key != key) return;
+      state = DrawerView.fromJson(local.toJson());
     }
   }
 
@@ -192,14 +292,151 @@ class DrawerViewController extends Notifier<DrawerView> {
     final key = _key;
     await _loading;
     if (key != _key || (isCurrent != null && !isCurrent())) return;
-    final next = change(state);
+    final before = state;
+    final next = change(before);
     state = next;
+    if (_hostBacked) {
+      final client = _client();
+      if (client != null) {
+        await _pushHost(key, client, before, next, change);
+        return;
+      }
+    }
+    await _writePrefs(key, next);
+  }
+
+  Future<void> _writePrefs(String key, DrawerView view) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(key, jsonEncode(next.toJson()));
+      await prefs.setString(key, jsonEncode(view.toJson()));
     } catch (_) {
       // Kept in memory for this run.
     }
+  }
+
+  Future<void> _pushHost(
+    String key,
+    DshClient client,
+    DrawerView before,
+    DrawerView next,
+    DrawerView Function(DrawerView view) change,
+  ) async {
+    final revision = _revision;
+    if (revision == null) return;
+    try {
+      var ops = _opsBetween(before, next);
+      if (ops.isEmpty) return;
+      SessionFoldersSnapshot snap;
+      try {
+        snap = await client.applySessionFolders(baseRevision: revision, operations: ops);
+      } on DshRemoteException catch (error) {
+        if (error.code != 'session-folders/revision-conflict') rethrow;
+        // Someone else wrote first: rebase the same change onto the Host's view.
+        final remote = await client.readSessionFolders();
+        if (remote == null) rethrow;
+        final remoteView = DrawerView.fromJson(remote.view);
+        final rebased = change(remoteView);
+        ops = _opsBetween(remoteView, rebased);
+        snap = await client.applySessionFolders(baseRevision: remote.revision, operations: ops);
+      }
+      if (key != _key) return;
+      _revision = snap.revision;
+      state = DrawerView.fromJson(snap.view);
+    } catch (_) {
+      // The Host refused or went away: its view stays the truth.
+      if (key != _key) return;
+      final remote = await _readHost(client);
+      if (remote != null && key == _key) {
+        _revision = remote.revision;
+        state = DrawerView.fromJson(remote.view);
+      }
+    }
+  }
+
+  /// The minimal apply operations that turn [before] into [after].
+  static List<Map<String, Object?>> _opsBetween(DrawerView before, DrawerView after) {
+    final ops = <Map<String, Object?>>[];
+    final beforeById = {for (final f in before.folders) f.id: f};
+    final afterById = {for (final f in after.folders) f.id: f};
+
+    // 1. New folders (their members are moved in step 4).
+    for (final f in after.folders) {
+      if (beforeById.containsKey(f.id)) continue;
+      ops.add({
+        'op': 'createFolder',
+        'id': f.id,
+        'name': f.name,
+        if (f.tint != null) 'tint': f.tint,
+        if (f.emoji != null) 'emoji': f.emoji,
+        if (f.collapsed) 'collapsed': true,
+        'sessions': const <String>[],
+      });
+    }
+
+    // 2. Renames, marks and collapse.
+    for (final f in after.folders) {
+      final old = beforeById[f.id];
+      if (old == null) continue;
+      final changed = <String, Object?>{
+        if (old.name != f.name) 'name': f.name,
+        if (old.tint != f.tint) 'tint': f.tint,
+        if (old.emoji != f.emoji) 'emoji': f.emoji,
+        if (old.collapsed != f.collapsed) 'collapsed': f.collapsed,
+      };
+      if (changed.isEmpty) continue;
+      ops.add({'op': 'updateFolder', 'folderId': f.id, ...changed});
+    }
+
+    // 3. Deletions (their members are released on the Host side).
+    for (final f in before.folders) {
+      if (!afterById.containsKey(f.id)) ops.add({'op': 'deleteFolder', 'folderId': f.id});
+    }
+
+    // 4. Membership changes, grouped by target folder.
+    final beforeOf = before.folderOf;
+    final afterOf = after.folderOf;
+    final moves = <String?, List<String>>{};
+    for (final MapEntry(:key, :value) in afterOf.entries) {
+      if (beforeOf[key] != value) (moves[value] ??= []).add(key);
+    }
+    for (final key in beforeOf.keys) {
+      if (!afterOf.containsKey(key)) (moves[null] ??= []).add(key);
+    }
+    for (final MapEntry(:key, :value) in moves.entries) {
+      final target = key;
+      if (target == null) {
+        // Only members of folders that still exist need an explicit unassign;
+        // a deleted folder already released its own.
+        final relevant = [for (final id in value) if (afterById.containsKey(beforeOf[id] ?? '')) id];
+        if (relevant.isEmpty) continue;
+        ops.add({'op': 'moveSessions', 'folderId': null, 'sessions': relevant});
+      } else {
+        ops.add({'op': 'moveSessions', 'folderId': target, 'sessions': value});
+      }
+    }
+
+    // 5. Folder order (survivors keep their relative order, new ones append).
+    final surviving = [
+      for (final f in before.folders)
+        if (afterById.containsKey(f.id)) f.id,
+      for (final f in after.folders)
+        if (!beforeById.containsKey(f.id)) f.id,
+    ];
+    final wanted = [for (final f in after.folders) f.id];
+    var sameOrder = surviving.length == wanted.length;
+    if (sameOrder) {
+      for (var i = 0; i < wanted.length; i++) {
+        if (surviving[i] != wanted[i]) {
+          sameOrder = false;
+          break;
+        }
+      }
+    }
+    if (!sameOrder) ops.add({'op': 'reorder', 'folderIds': wanted});
+
+    // 6. Sort.
+    if (before.sort != after.sort) ops.add({'op': 'setSort', 'sort': after.sort.name});
+    return ops;
   }
 
   String _newId() {
