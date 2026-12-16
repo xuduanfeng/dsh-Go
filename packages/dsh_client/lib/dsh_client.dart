@@ -73,6 +73,7 @@ export 'src/schedule_list_api.dart';
 export 'src/session_api.dart';
 export 'src/conversation_continuation_api.dart';
 export 'src/session_auto_resume_api.dart';
+export 'src/session_folders_api.dart';
 export 'src/session_deletion_api.dart';
 export 'src/session_activation.dart';
 export 'src/session_export.dart';
