@@ -19,7 +19,7 @@ export function installNodeWorkerPaths(config) {
   assertNodeFsInventory(fs, promises);
   const original = Object.fromEntries(Object.keys(fs).map(name => [name, fs[name]]));
   const actualRealpath = original.realpathSync.native;
-  const denied = () => failure('EACCES', 'EACCES: OHOS_SANDBOX_DENIED: Node script path is outside its authorized workspace or the operation is read-only');
+  const denied = (detail = '') => failure('EACCES', 'EACCES: OHOS_SANDBOX_DENIED: Node script path is outside its authorized workspace or the operation is read-only' + (detail ? ' [' + detail + ']' : ''));
   const canonicalDirectory = value => {
     if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) throw new TypeError('Node Worker roots must be absolute directory strings');
     const path = actualRealpath(value);
@@ -27,10 +27,21 @@ export function installNodeWorkerPaths(config) {
     return path;
   };
   if (!Array.isArray(config.roots) || !config.roots.length || !Array.isArray(config.workspaceRoots) || !config.workspaceRoots.length) throw new TypeError('Node Worker requires explicit roots');
-  const roots = config.roots.map(canonicalDirectory), workspaces = config.workspaceRoots.map(canonicalDirectory);
-  if (workspaces.some(path => !roots.some(root => inside(root, path)))) throw denied();
+  // OHOS sandbox paths can have two equivalent spellings (e.g. /data/storage/el2/base/files vs
+  // /data/app/el2/100/base/<bundle>/files) and realpathSync vs realpathSync.native may disagree on
+  // which one is canonical. Authorize every spelling the host can produce for each root.
+  const variantsOf = value => {
+    const set = new Set([value]);
+    try { set.add(original.realpathSync(value)); } catch {}
+    try { set.add(original.realpathSync.native(value)); } catch {}
+    return [...set];
+  };
+  const rootList = config.roots.map(canonicalDirectory).flatMap(variantsOf);
+  const roots = [...new Set(rootList)];
+  const workspaces = [...new Set(config.workspaceRoots.map(canonicalDirectory).flatMap(variantsOf))];
+  if (workspaces.some(path => !roots.some(root => inside(root, path)))) throw denied("workspace root outside roots");
   let cwd = canonicalDirectory(config.cwd);
-  if (!workspaces.some(root => inside(root, cwd))) throw denied();
+  if (!workspaces.some(root => inside(root, cwd))) throw denied("cwd outside workspaces: " + cwd);
   const readOnly = config.readOnly === true;
   const descriptors = new Map();
   const descriptorError = () => failure('ERR_OHOS_NODE_FD_UNAVAILABLE', 'Only file descriptors opened by this Node Worker are available; use process.stdin/stdout/stderr for its private streams');
@@ -50,7 +61,9 @@ export function installNodeWorkerPaths(config) {
     if (handle) handle.once('close', () => { if (descriptors.get(fd) === owned) descriptors.delete(fd); });
     return owned;
   };
-  const permitted = path => roots.some(root => inside(root, path));
+  const permitted = path => roots.some(root => inside(root, path)) || (() => {
+    try { const real = actualRealpath(path); return roots.some(root => inside(root, real)); } catch { return false; }
+  })();
   const pathString = value => {
     if (typeof value === 'string') return value;
     if (value instanceof URL) return fileURLToPath(value);
