@@ -80,11 +80,11 @@ export function installNodeWorkerPaths(config) {
     // metadata view of known root ancestors, never directory reads or writes.
     const allowed = value => permitted(value) || (ancestor && (value === '/' || roots.some(root => inside(value, root))));
     const normalized = resolve(path);
-    if (!allowed(normalized)) throw denied();
+    if (!allowed(normalized)) throw denied('checkPath path=' + normalized + ' cwd=' + cwd);
     let parent = noFollow && !roots.includes(normalized) ? dirname(path) : path;
     for (;;) {
       try {
-        if (!allowed(actualRealpath(parent))) throw denied();
+        if (!allowed(actualRealpath(parent))) throw denied('checkPath real=' + parent + ' -> ' + actualRealpath(parent));
         return;
       } catch (error) {
         if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
