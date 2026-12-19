@@ -138,14 +138,38 @@ for (const point of ['generation', 'published', 'manifest']) test(`process death
   assert.equal(readdirSync(join(dir, '.plugin-manager/ohos/generations')).length, 1);
 });
 
-test('refuses unmanaged package directory before replacing its bytes', t => {
+test('replaces a legacy unmanaged package directory and clears it after commit', t => {
   const dir = fixture(t);
   mkdirSync(join(dir, 'node_modules/fixture-plugin'), { recursive: true });
   writeFileSync(join(dir, 'node_modules/fixture-plugin/sentinel'), 'keep');
   const transaction = beginTransaction(dir), pkg = stage(transaction);
-  assert.throws(() => transaction.publish('fixture-plugin', pkg), /不能覆盖/);
+  transaction.publish('fixture-plugin', pkg);
+  assert.equal(existsSync(join(dir, 'node_modules/fixture-plugin')), false);
+  transaction.writeManifest({ dependencies: { 'fixture-plugin': '1.0.0' } });
+  transaction.finish(true);
+  assert.equal(manifest(dir).dependencies['fixture-plugin'], '1.0.0');
+  const legacy = join(dir, '.plugin-manager/ohos/legacy');
+  assert.equal(existsSync(legacy) ? readdirSync(legacy).length : 0, 0);
+});
+
+test('failed replacement of a legacy package directory restores the old directory', t => {
+  const dir = fixture(t);
+  mkdirSync(join(dir, 'node_modules/fixture-plugin'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/fixture-plugin/sentinel'), 'keep');
+  const transaction = beginTransaction(dir), pkg = stage(transaction);
+  transaction.publish('fixture-plugin', pkg);
   transaction.finish(false);
   assert.equal(readFileSync(join(dir, 'node_modules/fixture-plugin/sentinel'), 'utf8'), 'keep');
+});
+
+test('removing a bundle with a legacy package directory completes and keeps nothing in node_modules', t => {
+  const dir = fixture(t);
+  mkdirSync(join(dir, 'node_modules/fixture-plugin'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/fixture-plugin/sentinel'), 'keep');
+  const transaction = beginTransaction(dir);
+  transaction.publish('fixture-plugin', null);
+  transaction.finish(true);
+  assert.equal(existsSync(join(dir, 'node_modules/fixture-plugin')), false);
 });
 
 test('refuses symlinked store and metadata paths without writing their targets', t => {

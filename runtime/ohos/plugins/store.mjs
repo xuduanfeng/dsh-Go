@@ -237,6 +237,8 @@ function validateJournal(record) {
     || record.files.some(item => !files.includes(item.name) || item.bytes !== null && typeof item.bytes !== 'string')
     || record.links.some(item => !packageName.test(item.name) || ![item.before, item.after].every(value => value === null || typeof value === 'string'))
     || record.created.some(name => !generationName.test(name))
+    || record.legacy !== undefined && (!Array.isArray(record.legacy)
+      || record.legacy.some(item => !packageName.test(item.name) || typeof item.id !== 'string' || !/^[a-f0-9]{32}$/.test(item.id)))
     || record.schema === 2 && record.packages !== null && typeof record.packages !== 'string'
     || record.rollbackId !== undefined && (record.schema !== 2 || typeof record.rollbackId !== 'string' || !rollbackId.test(record.rollbackId)))
     throw failure('插件事务记录无效，保留现场并停止加载');
@@ -265,6 +267,15 @@ function restore(dir, root, record) {
         throw failure('插件版本清单已由其他操作改变，不能覆盖');
     }
     restoreFile(join(root, 'active.json'), record.packages, root, record, 'active.json');
+    for (const item of record.legacy ?? []) {
+      const saved = join(root, 'legacy', item.id);
+      if (!stat(saved)) continue;
+      const path = linkPath(dir, item.name);
+      if (stat(path)) throw failure('旧插件目录回滚目标位置已被占用，保留现场');
+      renameSync(saved, path);
+      syncDirectory(dirname(path));
+    }
+    if (record.legacy?.length && existsSync(join(root, 'legacy'))) syncDirectory(join(root, 'legacy'));
   }
   const selected = new Set(Object.values(readPackages(dir, root)).map(target => target.split('/')[0]));
   if (record.created.some(name => selected.has(name))) throw failure('本次版本仍被选择引用，保留现场');
@@ -317,7 +328,7 @@ export function beginTransaction(dir) {
     schema: 2, phase: 'pending',
     files: files.map(name => ({ name, bytes: regularBytes(join(dir, name))?.toString('base64') ?? null })),
     packages: regularBytes(join(root, 'active.json'))?.toString('base64') ?? null,
-    links: [], created: [], rollbackId: randomUUID().replaceAll('-', ''),
+    links: [], created: [], legacy: [], rollbackId: randomUUID().replaceAll('-', ''),
   };
   const save = () => writeAtomic(path, `${JSON.stringify(record)}\n`);
   save();
@@ -334,7 +345,17 @@ export function beginTransaction(dir) {
     publish(name, destination) {
       if (record.links.some(item => item.name === name)) throw failure('同一次安装尝试不能重复发布同名插件');
       const targetPath = linkPath(dir, name);
-      if (stat(targetPath)) throw failure('已有插件目录不属于鸿蒙安装器，不能覆盖或删除');
+      if (stat(targetPath)) {
+        // 旧安装器（1.8.2 及以前的 link:/file: 方案）把插件包直接放进 node_modules/<name>。
+        // 暂存到 legacy/<id> 让 active.json 世代接管；失败回滚时原样迁回，成功后清理。
+        const legacyDir = join(root, 'legacy');
+        if (!stat(legacyDir)) { mkdirSync(legacyDir, { mode: 0o700 }); syncDirectory(root); }
+        const id = randomUUID().replaceAll('-', '');
+        renameSync(targetPath, join(legacyDir, id));
+        syncDirectory(dirname(targetPath)); syncDirectory(legacyDir);
+        record.legacy.push({ name, id });
+        save();
+      }
       const packages = readPackages(dir, root);
       const target = destination === null ? null : relative(join(root, 'generations'), destination);
       if (target !== null) {
@@ -351,7 +372,7 @@ export function beginTransaction(dir) {
     writeManifest(manifest) { writeAtomic(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`); },
     rollbackAttempt() {
       restore(dir, root, record);
-      record.links = []; record.created = []; save();
+      record.links = []; record.created = []; record.legacy = []; save();
       // A registry retry uses this same transaction; rename may have consumed
       // active/profile beforeimages during the previous failed attempt.
       prepareRollback(root, record);
@@ -367,6 +388,8 @@ export function beginTransaction(dir) {
           }
           syncDirectory(dir);
           record.phase = 'committed'; save();
+          for (const item of record.legacy ?? []) rmSync(join(root, 'legacy', item.id), { recursive: true, force: true });
+          if (record.legacy?.length && existsSync(join(root, 'legacy'))) syncDirectory(join(root, 'legacy'));
           // The commit is durable. Cleanup failure must not make the manager
           // report a failed install and reconcile the previous live profile.
           try { cleanupRollback(root, record); removeFile(path); }
