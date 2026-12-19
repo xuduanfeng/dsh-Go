@@ -13,6 +13,7 @@ import 'companion/companion_state.dart' show companionPhoneSessionsBridgeProvide
 import 'state/phone_operator_state.dart' show phoneOperatorBridgeProvider;
 import 'pets/pet_overlay_bridge.dart' show petOverlayBridgeProvider;
 import 'pets/pet_sheets.dart';
+import 'links/share_intake.dart' show shareIntakeProvider;
 import 'l10n/l10n.dart';
 import 'performance/performance_state.dart';
 import 'performance/refresh_rate.dart';
@@ -83,6 +84,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // 提前建立 share 通道并发送 ready：避免首页 shell 未挂载时 ready 永不发出。
+    ref.read(shareIntakeProvider);
     // Start loading the stored tile style now, so 全部功能 opens in it rather
     // than flashing the default first.
     ref.read(tileStyleProvider);
