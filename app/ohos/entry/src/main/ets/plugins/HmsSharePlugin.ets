@@ -122,11 +122,13 @@ export default class HmsSharePlugin implements FlutterPlugin, AbilityAware {
       const lease = new ShareLease(this, this.engine, this.ability, result, new HmsShareStorage(this.engine.getApplicationContext()));
       activeShare = lease;
       this.prepare(lease, request).catch(async (error: Error): Promise<void> => {
+        console.error('DshSharePlugin prepare failed: ' + (error && error.message ? error.message : String(error)));
         lease.error(error);
         if (lease.batch && !lease.showing) await lease.storage.discard(lease.batch);
         this.close(lease);
       });
     } catch (error) {
+      console.error('DshSharePlugin share failed: ' + (error && error.message ? error.message : String(error)));
       if (error instanceof ShareError) result.error(error.code, error.message, null);
       else result.error('share_failed', '系统分享未完成，请重试。', null);
     }
@@ -141,7 +143,7 @@ export default class HmsSharePlugin implements FlutterPlugin, AbilityAware {
   private async prepare(lease: ShareLease, request: ShareRequest): Promise<void> {
     let kit: ShareKit;
     try { kit = await loadShareKit(); }
-    catch (_) { throw new ShareError('unsupported', '系统分享在这台设备上不可用。'); }
+    catch (e) { console.error('DshSharePlugin loadShareKit failed: ' + (e && e.message ? e.message : String(e)) + ' stack=' + (e && e.stack ? String(e.stack).slice(0, 300) : '')); throw new ShareError('unsupported', '系统分享在这台设备上不可用。'); }
     this.check(lease);
     lease.batch = await lease.storage.outgoing(request, lease.ability.getAbility().context, (): void => this.check(lease));
     this.check(lease);

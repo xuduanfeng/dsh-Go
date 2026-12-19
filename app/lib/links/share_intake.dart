@@ -151,7 +151,8 @@ class ShareIntake extends NativeInbox<IncomingShare> {
     final share = IncomingShare.parse(raw);
     if (share == null || raw is! Map || !raw.containsKey('shareId')) return share;
     final lease = ShareConsumption.register(raw['shareId'], [for (final file in share.files) file.path], channel);
-    if (lease == null) return null;
+    // 登记失败（shareId 重复/路径不符）时不静默丢：退化为不带 consumption 的普通分享。
+    if (lease == null) return share;
     return IncomingShare(
       text: share.text,
       subject: share.subject,

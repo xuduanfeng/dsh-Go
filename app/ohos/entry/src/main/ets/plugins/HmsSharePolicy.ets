@@ -1,5 +1,4 @@
 // Pure share protocol and size/item budgets (no HMS Kit calls).
-import util from '@ohos.util';
 import uniformTypeDescriptor from '@ohos.data.uniformTypeDescriptor';
 import fileUri from '@ohos.file.fileuri';
 import { Any } from '@ohos/flutter_ohos';
@@ -29,7 +28,15 @@ export class ShareRequest {
 }
 
 export function utf8Size(value: string): number {
-  return new util.TextEncoder().encodeInto(value).byteLength;
+  let bytes = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xD800 && code <= 0xDBFF) { bytes += 4; i++; }
+    else bytes += 3;
+  }
+  return bytes;
 }
 
 function wellFormed(value: string): boolean {
