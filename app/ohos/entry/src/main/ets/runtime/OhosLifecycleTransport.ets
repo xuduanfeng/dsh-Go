@@ -46,7 +46,7 @@ export class OhosLifecycleTransport implements LifecycleTransport {
         request.request(url, options).then((response: http.HttpResponse): void => finish(response, null),
           (error: BusinessError): void => {
             // The SDK uses the same timeout code for connect and read/write.
-            const kind = error.code === 2300007 ? 'connect' : error.code === 2300028 ? 'timeout' : 'transport';
+            const kind = error.code === 2300007 ? 'connect' : error.code === 2300028 ? 'timeout' : ('transport' + String(error.code));
             finish(null, 'ohos_lifecycle_' + phase + '_' + kind);
           });
       } catch (_) { finish(null, 'ohos_lifecycle_' + phase + '_transport'); }
@@ -92,11 +92,11 @@ export class OhosLifecycleTransport implements LifecycleTransport {
       header: { 'cookie': this.cookie, 'content-type': 'application/json' },
       extraData: JSON.stringify({ operation: 'host', revision: observation.revision,
         foreground: observation.foreground, computePermission: observation.computePermission }),
-      usingCache: false, usingProxy: false, connectTimeout: 1000, readTimeout: 3000, maxLimit: 65536
+      usingCache: false, usingProxy: false, connectTimeout: 1000, readTimeout: 12000, maxLimit: 65536
     });
     this.current(generation);
     if (response.responseCode === 401) this.cookie = null;
-    if (response.responseCode !== 200 || typeof response.result !== 'string') throw new LifecycleFailure('ohos_lifecycle_control');
+    if (response.responseCode !== 200 || typeof response.result !== 'string') throw new LifecycleFailure('ohos_lifecycle_control_' + String(response.responseCode) + '_' + typeof response.result);
     const ack: LifecycleAck = JSON.parse(response.result) as LifecycleAck;
     // The caller revision correlates this response only. Native facts are not
     // required to equal untrusted HTTP foreground/permission input.
