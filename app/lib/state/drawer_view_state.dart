@@ -12,7 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:flutter/widgets.dart' show StringCharacters, WidgetsBinding;
+import 'package:flutter/widgets.dart' show StringCharacters, WidgetsBinding, debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -159,6 +159,12 @@ class DrawerViewController extends Notifier<DrawerView> {
   int _seq = 0;
   int? _revision;
   bool _hostBacked = false;
+  Timer? _hostRetry;
+  int _hostRetryAttempt = 0;
+
+  /// Bounded backoff for reading the Host's folder view: the local engine or
+  /// the bridge may still be starting right after a Host switch.
+  static const hostRetryDelaysMs = <int>[250, 500, 1000, 2000, 4000, 4000, 4000];
 
   /// Preferences key of [host]'s view.
   static String keyFor(HostRef host) => 'drawer.view.${host.kind.name}.${host.id}';
@@ -172,6 +178,9 @@ class DrawerViewController extends Notifier<DrawerView> {
     _key = key;
     _revision = null;
     _hostBacked = false;
+    _cancelHostRetry();
+    _hostRetryAttempt = 0;
+    ref.onDispose(_cancelHostRetry);
     _loading = Future<void>(() => _load(key));
     // A host connection may arrive after the first build: adopt the host's
     // folders (or migrate a local copy onto it) once the bridge is reachable.
@@ -200,7 +209,13 @@ class DrawerViewController extends Notifier<DrawerView> {
   DshClient? _client() {
     if (!_canUseConnection()) return null;
     try {
-      return ref.read(activeConnectionProvider).value?.client;
+      final host = ref.read(activeHostProvider);
+      final connection = ref.read(activeConnectionProvider).value;
+      if (connection == null) return null;
+      // Only the connection of the active host may answer for its folders.
+      if (connection.kind != host.kind) return null;
+      if (host.kind != HostKind.local && connection.hostId != host.id) return null;
+      return connection.client;
     } catch (_) {
       return null;
     }
@@ -209,8 +224,23 @@ class DrawerViewController extends Notifier<DrawerView> {
   Future<void> _load(String key) async {
     final client = _client();
     if (client != null && client.canReachDshGo) {
-      final host = await _readHost(client);
+      final SessionFoldersSnapshot? host;
+      try {
+        host = await client.readSessionFolders();
+      } catch (error) {
+        // A timeout, a refused connection or a bridge that is not ready yet
+        // are temporary: show the old local copy meantime, but keep trying for
+        // a bounded time instead of leaving the drawer without folders until
+        // the app restarts.
+        debugPrint('[drawer] host folders read failed (attempt ${_hostRetryAttempt + 1}): $error');
+        if (_key != key) return;
+        await _loadLocal(key);
+        _scheduleHostRetry(key);
+        return;
+      }
       if (host != null) {
+        _cancelHostRetry();
+        _hostRetryAttempt = 0;
         if (_key != key) return;
         final hostView = DrawerView.fromJson(host.view);
         final local = await _readPrefs(key);
@@ -223,8 +253,33 @@ class DrawerViewController extends Notifier<DrawerView> {
         state = hostView;
         return;
       }
+      // null: no bridge route (404 without a code) or an older host. The
+      // local copy stays the truth for this host; do not retry.
+      _hostRetryAttempt = 0;
     }
     await _loadLocal(key);
+    // No client yet (engine still starting / reconnecting after a Host
+    // switch): the connection listener retries when a client appears, and
+    // this bounded timer covers a bridge that needs a little longer.
+    if (client == null) _scheduleHostRetry(key);
+  }
+
+  void _cancelHostRetry() {
+    _hostRetry?.cancel();
+    _hostRetry = null;
+  }
+
+  void _scheduleHostRetry(String key) {
+    if (_key != key || _hostBacked) return;
+    _hostRetry?.cancel();
+    _hostRetry = null;
+    if (_hostRetryAttempt >= hostRetryDelaysMs.length) return;
+    final delay = hostRetryDelaysMs[_hostRetryAttempt++];
+    _hostRetry = Timer(Duration(milliseconds: delay), () {
+      _hostRetry = null;
+      if (_key != key || _hostBacked) return;
+      _loading = _load(key);
+    });
   }
 
   /// The Host's folder view, or null when it has no bridge route (older bridge,
