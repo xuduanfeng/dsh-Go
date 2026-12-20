@@ -6429,6 +6429,12 @@ class L10nEs extends L10n {
   String get chatSwitchToSteer => 'Redirigir en su lugar';
 
   @override
+  String get chatSteerSend => '插话发送';
+
+  @override
+  String get chatStopAndSend => '停止并发送';
+
+  @override
   String get chatWithdraw => 'Retirar';
 
   @override
@@ -24814,6 +24820,11 @@ class L10nEs extends L10n {
   String get remoteErrDshStopped => 'El DSH remoto dejó de ejecutarse';
 
   @override
+  String remoteErrDshNotRunning(int port) {
+    return '电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 $port），再回来连接';
+  }
+
+  @override
   String get remoteErrSshDisconnected => 'Conexión SSH desconectada';
 
   @override
@@ -30225,6 +30236,9 @@ class L10nEs extends L10n {
 
   @override
   String get stateChatTurnEnded => 'Este turno ya terminó. Tu mensaje iniciará uno nuevo.';
+
+  @override
+  String get stateChatSteerTooLate => '这一轮已来不及插话，消息仍在排队';
 
   @override
   String get stateChatSteerFailed => 'No se pudo redirigir';

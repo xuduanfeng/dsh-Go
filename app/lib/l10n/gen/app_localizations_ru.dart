@@ -6641,6 +6641,12 @@ class L10nRu extends L10n {
   String get chatSwitchToSteer => 'Сделать поправкой';
 
   @override
+  String get chatSteerSend => '插话发送';
+
+  @override
+  String get chatStopAndSend => '停止并发送';
+
+  @override
   String get chatWithdraw => 'Отозвать';
 
   @override
@@ -25547,6 +25553,11 @@ class L10nRu extends L10n {
   String get remoteErrDshStopped => 'Удалённый DSH остановлен';
 
   @override
+  String remoteErrDshNotRunning(int port) {
+    return '电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 $port），再回来连接';
+  }
+
+  @override
   String get remoteErrSshDisconnected => 'SSH-соединение разорвано';
 
   @override
@@ -31121,6 +31132,9 @@ class L10nRu extends L10n {
 
   @override
   String get stateChatTurnEnded => 'Этот ход уже завершился — сообщение начнёт новый ход.';
+
+  @override
+  String get stateChatSteerTooLate => '这一轮已来不及插话，消息仍在排队';
 
   @override
   String get stateChatSteerFailed => 'Не удалось направить ход';

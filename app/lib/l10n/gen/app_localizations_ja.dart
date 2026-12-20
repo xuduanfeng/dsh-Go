@@ -6112,6 +6112,12 @@ class L10nJa extends L10n {
   String get chatSwitchToSteer => '割り込み指示に切替';
 
   @override
+  String get chatSteerSend => '插话发送';
+
+  @override
+  String get chatStopAndSend => '停止并发送';
+
+  @override
   String get chatWithdraw => '取り消し';
 
   @override
@@ -23484,6 +23490,11 @@ class L10nJa extends L10n {
   String get remoteErrDshStopped => 'リモート DSH が停止しました';
 
   @override
+  String remoteErrDshNotRunning(int port) {
+    return '电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 $port），再回来连接';
+  }
+
+  @override
   String get remoteErrSshDisconnected => 'SSH 接続が切れました';
 
   @override
@@ -28526,6 +28537,9 @@ class L10nJa extends L10n {
 
   @override
   String get stateChatTurnEnded => 'このターンは終了したため、メッセージは新しいターンとして送信されます';
+
+  @override
+  String get stateChatSteerTooLate => '这一轮已来不及插话，消息仍在排队';
 
   @override
   String get stateChatSteerFailed => '割り込み指示の送信に失敗しました';

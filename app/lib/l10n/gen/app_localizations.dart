@@ -11221,6 +11221,18 @@ abstract class L10n {
   /// **'改为插话'**
   String get chatSwitchToSteer;
 
+  /// No description provided for @chatSteerSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'插话发送'**
+  String get chatSteerSend;
+
+  /// No description provided for @chatStopAndSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止并发送'**
+  String get chatStopAndSend;
+
   /// No description provided for @chatWithdraw.
   ///
   /// In zh, this message translates to:
@@ -42416,7 +42428,7 @@ abstract class L10n {
   /// No description provided for @remoteManaged.
   ///
   /// In zh, this message translates to:
-  /// **'托管启动'**
+  /// **'托管复用'**
   String get remoteManaged;
 
   /// No description provided for @remoteAttachOnly.
@@ -42536,7 +42548,7 @@ abstract class L10n {
   /// No description provided for @remoteStepStartDsh.
   ///
   /// In zh, this message translates to:
-  /// **'启动 DSH'**
+  /// **'查找 DSH'**
   String get remoteStepStartDsh;
 
   /// No description provided for @remoteStepTunnel.
@@ -42850,6 +42862,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'远端 DSH 已停止运行'**
   String get remoteErrDshStopped;
+
+  /// Nothing is listening as dsh web on the computer; dsh-Go never starts one.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 {port}），再回来连接'**
+  String remoteErrDshNotRunning(int port);
 
   /// No description provided for @remoteErrSshDisconnected.
   ///
@@ -52048,6 +52066,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'这一轮已经结束，消息会作为新一轮发送'**
   String get stateChatTurnEnded;
+
+  /// No description provided for @stateChatSteerTooLate.
+  ///
+  /// In zh, this message translates to:
+  /// **'这一轮已来不及插话，消息仍在排队'**
+  String get stateChatSteerTooLate;
 
   /// No description provided for @stateChatSteerFailed.
   ///

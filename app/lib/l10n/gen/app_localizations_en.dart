@@ -6351,6 +6351,12 @@ class L10nEn extends L10n {
   String get chatSwitchToSteer => 'Steer instead';
 
   @override
+  String get chatSteerSend => 'Steer in';
+
+  @override
+  String get chatStopAndSend => 'Stop and send';
+
+  @override
   String get chatWithdraw => 'Undo';
 
   @override
@@ -24333,7 +24339,7 @@ class L10nEn extends L10n {
   String get remoteStepVerifyHostKey => 'Verify host fingerprint';
 
   @override
-  String get remoteStepStartDsh => 'Start DSH';
+  String get remoteStepStartDsh => 'Find DSH';
 
   @override
   String get remoteStepTunnel => 'Create tunnel';
@@ -24502,6 +24508,11 @@ class L10nEn extends L10n {
 
   @override
   String get remoteErrDshStopped => 'Remote DSH stopped running';
+
+  @override
+  String remoteErrDshNotRunning(int port) {
+    return 'dsh is not running on the computer: start it there first (default port $port), then connect again';
+  }
 
   @override
   String get remoteErrSshDisconnected => 'SSH disconnected';
@@ -29847,6 +29858,9 @@ class L10nEn extends L10n {
 
   @override
   String get stateChatTurnEnded => 'This turn has ended. Your message will start a new turn.';
+
+  @override
+  String get stateChatSteerTooLate => 'Too late to steer this turn; the message stays queued.';
 
   @override
   String get stateChatSteerFailed => 'Couldn’t steer';

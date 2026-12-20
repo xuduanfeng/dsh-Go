@@ -6102,6 +6102,12 @@ class L10nZh extends L10n {
   String get chatSwitchToSteer => '改为插话';
 
   @override
+  String get chatSteerSend => '插话发送';
+
+  @override
+  String get chatStopAndSend => '停止并发送';
+
+  @override
   String get chatWithdraw => '撤回';
 
   @override
@@ -23184,7 +23190,7 @@ class L10nZh extends L10n {
   String get remoteDshMode => '实例管理';
 
   @override
-  String get remoteManaged => '托管启动';
+  String get remoteManaged => '托管复用';
 
   @override
   String get remoteAttachOnly => '只连接';
@@ -23245,7 +23251,7 @@ class L10nZh extends L10n {
   String get remoteStepVerifyHostKey => '验证主机指纹';
 
   @override
-  String get remoteStepStartDsh => '启动 DSH';
+  String get remoteStepStartDsh => '查找 DSH';
 
   @override
   String get remoteStepTunnel => '建立隧道';
@@ -23412,6 +23418,11 @@ class L10nZh extends L10n {
 
   @override
   String get remoteErrDshStopped => '远端 DSH 已停止运行';
+
+  @override
+  String remoteErrDshNotRunning(int port) {
+    return '电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 $port），再回来连接';
+  }
 
   @override
   String get remoteErrSshDisconnected => 'SSH 连接已断开';
@@ -28435,6 +28446,9 @@ class L10nZh extends L10n {
 
   @override
   String get stateChatTurnEnded => '这一轮已经结束，消息会作为新一轮发送';
+
+  @override
+  String get stateChatSteerTooLate => '这一轮已来不及插话，消息仍在排队';
 
   @override
   String get stateChatSteerFailed => '插话失败';
