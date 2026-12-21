@@ -1,5 +1,6 @@
 // Node-stop Linux tests do not replace real OH NAPI lifecycle verification.
 import hilog from '@ohos.hilog';
+import i18n from '@ohos.i18n';
 import common from '@ohos.app.ability.common';
 import util from '@ohos.util';
 import connection from '@ohos.net.connection';
@@ -742,6 +743,19 @@ export class RuntimeController {
   async start(env: Map<string, Object> | null, phoneStorage: boolean, mode: string | null, visualReplies: boolean): Promise<void> {
     validateStartOptions(phoneStorage, mode);
     const environment = validateEnvironment(env);
+    // OHOS libc reports tzname "CST" for China. Without an explicit IANA TZ, ICU's default zone falls back to a
+    // fixed-offset SimpleTimeZone("CST") whose ID canonicalizes to America/Chicago. Hand the embedded Node the
+    // system IANA zone so Intl formatting and resolvedOptions() agree.
+    if (environment['TZ'] === undefined) {
+      try {
+        const zoneId: string = i18n.getTimeZone().getID();
+        if (/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+.-]+)+$/.test(zoneId) || zoneId === 'UTC') {
+          environment['TZ'] = zoneId;
+        }
+      } catch (_error) {
+        // Keep the runtime's previous behaviour when the system zone cannot be read.
+      }
+    }
     const native = nativeHostState();
     if (this.pending === 'start') return;
     if (this.pending !== null) throw new RuntimeChannelError('start_busy', '运行时正在安装。');
