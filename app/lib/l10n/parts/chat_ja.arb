@@ -17,6 +17,8 @@
   "chatSending": "送信中",
   "chatSendNow": "今すぐ送信",
   "chatSwitchToSteer": "割り込み指示に切替",
+  "chatSteerSend": "割り込み送信",
+  "chatStopAndSend": "停止して送信",
   "chatWithdraw": "取り消し",
   "chatContinuedInNewChat": "新しいチャットで続行しました",
   "chatReadOriginalImageFailed": "元画像を読み込めませんでした。再試行してください",

@@ -22,7 +22,7 @@
   "remoteAutoConnectOnStartupHint": "关闭后从本机开始",
   "remoteStepConnect": "连接服务器",
   "remoteStepVerifyHostKey": "验证主机指纹",
-  "remoteStepStartDsh": "启动 DSH",
+  "remoteStepStartDsh": "查找 DSH",
   "remoteStepTunnel": "建立隧道",
   "remoteConnecting": "正在连接",
   "remoteConnected": "已连接",
@@ -110,6 +110,15 @@
   "remoteErrDshTunnel": "没能通过隧道连接 DSH",
   "remoteErrDshSignInExpired": "远端 DSH 登录已失效",
   "remoteErrDshStopped": "远端 DSH 已停止运行",
+  "remoteErrDshNotRunning": "电脑上的 dsh 没在运行：请先在电脑上启动它（默认端口 {port}），再回来连接",
+  "@remoteErrDshNotRunning": {
+    "description": "Nothing is listening as dsh web on the computer; dsh-Go never starts one.",
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "remoteErrSshDisconnected": "SSH 连接已断开",
   "remoteErrSshUnresponsive": "SSH 连接没有响应",
   "remoteRetryCount": "已重试 {count} 次",

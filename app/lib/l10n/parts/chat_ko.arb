@@ -17,6 +17,8 @@
   "chatSending": "전송 중",
   "chatSendNow": "지금 보내기",
   "chatSwitchToSteer": "개입으로 전환",
+  "chatSteerSend": "끼어들어 보내기",
+  "chatStopAndSend": "중지하고 보내기",
   "chatWithdraw": "되돌리기",
   "chatContinuedInNewChat": "새 채팅에서 계속했어요",
   "chatReadOriginalImageFailed": "원본 이미지를 읽지 못했어요. 다시 시도해 주세요",

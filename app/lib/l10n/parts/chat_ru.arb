@@ -17,6 +17,8 @@
   "chatSending": "Отправка",
   "chatSendNow": "Отправить сейчас",
   "chatSwitchToSteer": "Сделать поправкой",
+  "chatSteerSend": "Вмешать в ответ",
+  "chatStopAndSend": "Остановить и отправить",
   "chatWithdraw": "Отозвать",
   "chatContinuedInNewChat": "Продолжено в новом чате",
   "chatReadOriginalImageFailed": "Не удалось прочитать исходное изображение. Попробуйте снова.",

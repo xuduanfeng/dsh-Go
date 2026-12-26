@@ -11,6 +11,9 @@ const remoteStateDir = r'$HOME/.dsh-app-remote';
 /// Independent agent-host's DSH state directory (`DEFAULT_DATA_ROOT/dsh`).
 const agentHostDshDir = r'$HOME/.dsh-go/agents/dsh';
 
+/// Port dsh-Go tells people to start `dsh web` on when nothing is listening.
+const defaultRemoteDshPort = 3080;
+
 /// Marker that prefixes every structured line our scripts print, so login
 /// banners and `~/.profile` chatter can't be mistaken for results.
 const _tag = 'DSHAPP';
@@ -45,6 +48,22 @@ class RemoteDshEndpoint {
 
   /// `127.0.0.1:<port>`: the Host header DSH's fence accepts.
   String get authority => '127.0.0.1:$port';
+}
+
+/// Nothing on the remote is reachable as `dsh web`; dsh-Go never starts one.
+class RemoteDshNotRunning implements Exception {
+  const RemoteDshNotRunning({required this.port, this.detail});
+
+  /// Port the person is told to start `dsh web` on (usually 3080).
+  final int port;
+
+  /// Extra context from the probe (never a launch suggestion).
+  final String? detail;
+
+  String get message => appL10n.remoteErrDshNotRunning(port);
+
+  @override
+  String toString() => detail == null ? message : '$message ($detail)';
 }
 
 /// What the probe found on the remote.
@@ -92,6 +111,7 @@ class RemoteDshBootstrap {
     this.workingDirectory,
     this.environment = const {},
     this.startTimeout = const Duration(seconds: 60),
+    this.defaultPort = defaultRemoteDshPort,
   }) : launchCommand = launchCommand.trim().isEmpty ? defaultDshLaunchCommand : launchCommand.trim();
 
   final RemoteShell shell;
@@ -103,6 +123,9 @@ class RemoteDshBootstrap {
   /// `DSH_HOME` this way; advanced users could add PATH tweaks).
   final Map<String, String> environment;
   final Duration startTimeout;
+
+  /// Port named in [RemoteDshNotRunning.message].
+  final int defaultPort;
 
   bool get _defaultCommand => launchCommand == defaultDshLaunchCommand;
 
@@ -139,6 +162,86 @@ class RemoteDshBootstrap {
     }
     onDetail?.call(appL10n.remoteBootstrapStarting);
     return start(forceRestart: forceRestart);
+  }
+
+  /// Reuses the instance dsh-app recorded, else adopts any other live `dsh web`
+  /// it can read a token for. Never calls a start command.
+  /// [onDetail] receives short progress notes for the UI.
+  Future<RemoteDshEndpoint> ensureAttached({void Function(String)? onDetail}) async {
+    RemoteProbe? probe;
+    try {
+      probe = await this.probe();
+    } catch (_) {
+      probe = null;
+    }
+    if (probe != null && probe.reusable) {
+      final url = DshLaunchUrl.tryParse(probe.launchLine!)!;
+      onDetail?.call(appL10n.remoteBootstrapReusePort(url.baseUri.port));
+      return RemoteDshEndpoint(
+        port: url.baseUri.port,
+        token: url.token,
+        pid: probe.pid,
+        reused: true,
+        home: probe.home,
+      );
+    }
+
+    RemoteExecResult? posix;
+    try {
+      posix = await shell.run(foreignProbeScript(), timeout: const Duration(seconds: 20));
+    } catch (_) {
+      posix = null;
+    }
+    if (posix != null && posix.stdout.contains(_tag)) {
+      final found = parseForeignProbe(posix.stdout, home: probe?.home);
+      if (found != null) {
+        onDetail?.call(appL10n.remoteBootstrapReusePort(found.port));
+        return found;
+      }
+      // A shell that answers does not necessarily see native processes: under
+      // Git bash on Windows `ps` lists cygwin ones only, so a desktop
+      // `dsh web` is invisible there. The launch log still names its port and
+      // token, so look there before giving up.
+    }
+
+    RemoteExecResult? logged;
+    try {
+      logged = await shell.run(logProbeScript(), timeout: const Duration(seconds: 20));
+    } catch (_) {
+      logged = null;
+    }
+    if (logged != null && logged.stdout.contains(_tag)) {
+      final found = parseWindowsProbe(logged.stdout, home: probe?.home);
+      if (found != null) {
+        onDetail?.call(appL10n.remoteBootstrapReusePort(found.port));
+        return found;
+      }
+    }
+
+    // A real cmd.exe shell (no `sh` at all) has none of the tools above, so
+    // the log is read with cmd syntax.
+    RemoteExecResult? win;
+    try {
+      win = await shell.run(windowsProbeScript(), timeout: const Duration(seconds: 20));
+    } catch (_) {
+      win = null;
+    }
+    if (win != null) {
+      final found = parseWindowsProbe(win.stdout, home: probe?.home);
+      if (found != null) {
+        onDetail?.call(appL10n.remoteBootstrapReusePort(found.port));
+        return found;
+      }
+      if (_looksLikeCmd(win.stdout)) {
+        throw RemoteDshNotRunning(port: defaultPort);
+      }
+    }
+    if (posix != null && _missingShell(posix)) throw _noShell(posix);
+    final stderr = (win?.stderr ?? posix?.stderr ?? '').trim();
+    throw RemoteDshNotRunning(
+      port: defaultPort,
+      detail: stderr.isEmpty ? null : redactTokens(stderr.split('\n').take(4).join('\n')),
+    );
   }
 
   Future<RemoteProbe> probe() async {
@@ -205,6 +308,39 @@ ours() {
 """);
     return b.toString();
   }
+
+  /// Adopts an existing `dsh web` started outside dsh-Go.
+  ///
+  /// Candidates come from `ps -A -o pid= -o args=`: the command line must
+  /// mention `dsh`, ` web` and `--port`. Our own recorded pid is skipped. The
+  /// port comes from `--port <n>` / `--port=<n>`; `0` falls back to the launch
+  /// URL in the newest log. A token is accepted only when the log was written
+  /// at or after the process started minus two minutes, so a previous process's
+  /// token can't be mistaken for this one's.
+  String foreignProbeScript() => '${_prelude()}$_foreignProbeScript';
+
+  /// The launch log, read through a POSIX shell (`logProbeScript`).
+  ///
+  /// `dsh-web.log` belongs to the instance that is running; the dated
+  /// `dsh-web-<stamp>.log` files are archives whose tokens died with them.
+  String logProbeScript() => r'''
+P=${USERPROFILE:-$HOME}
+P=$(printf '%s' "$P" | sed 's|\\|/|g')
+printf 'DSHAPP home %s\n' "$P"
+grep -Eo 'http://127\.0\.0\.1:[0-9]+/\?token=[^ ]*' "$P/.dsh/logs/dsh-web.log" 2>/dev/null | tail -n 1
+''';
+
+  /// Windows OpenSSH runs `cmd.exe` unless `DefaultShell` points at something
+  /// POSIX; that shell has none of the tools the other probes use, so the port
+  /// and token come from the launch log instead.
+  // One line: `cmd /c` executes the first line only when a command carries
+  // newlines, so the pieces are joined with `&`.
+  String windowsProbeScript() => 'echo DSHAPP-cmd %COMSPEC% & '
+      'echo DSHAPP home %USERPROFILE% & '
+      r'type "%USERPROFILE%\.dsh\logs\dsh-web.log" 2>nul | findstr /i "token="';
+
+  static bool _looksLikeCmd(String stdout) =>
+      RegExp(r'^DSHAPP-cmd .*cmd\.exe', multiLine: true, caseSensitive: false).hasMatch(stdout);
 
   /// Read-only probe for a live `dsh web` started by agent-host under
   /// `~/.dsh-go/agents/dsh/`. Sets `AP` (pid) and `AU` (loopback URL) on hit.
@@ -498,6 +634,56 @@ fi''');
     );
   }
 
+  /// The last `token=` URL in `~/.dsh/logs/dsh-web.log`.
+  ///
+  /// `dsh-web.log` belongs to the running instance; the dated
+  /// `dsh-web-<stamp>.log` files are archives whose tokens died with their
+  /// process (a 401, not a reuse).
+  static RemoteDshEndpoint? parseWindowsProbe(String stdout, {String? home}) {
+    String? resolvedHome = home;
+    String? line;
+    for (final raw in stdout.split('\n')) {
+      final text = raw.trim();
+      if (text.startsWith('DSHAPP home ')) {
+        final value = text.substring('DSHAPP home '.length).trim();
+        if (value.isNotEmpty && !value.contains('%')) resolvedHome = value;
+        continue;
+      }
+      if (DshLaunchUrl.tryParse(text) != null) line = text;
+    }
+    final url = line == null ? null : DshLaunchUrl.tryParse(line);
+    if (url == null) return null;
+    return RemoteDshEndpoint(
+      port: url.baseUri.port,
+      token: url.token,
+      reused: true,
+      home: resolvedHome,
+    );
+  }
+
+  static RemoteDshEndpoint? parseForeignProbe(String stdout, {String? home}) {
+    int? port;
+    int? pid;
+    String? token;
+    for (final (key, value) in _tagged(stdout)) {
+      switch (key) {
+        case 'found':
+          for (final part in value.split(' ')) {
+            final eq = part.indexOf('=');
+            if (eq < 0) continue;
+            final name = part.substring(0, eq);
+            final parsed = int.tryParse(part.substring(eq + 1));
+            if (name == 'port') port = parsed;
+            if (name == 'pid') pid = parsed;
+          }
+        case 'token':
+          token = value.trim();
+      }
+    }
+    if (port == null || token == null || token.isEmpty) return null;
+    return RemoteDshEndpoint(port: port, token: token, pid: pid, reused: true, home: home);
+  }
+
   static HostLinkError _sharedInstanceError() => HostLinkError(
     HostLinkErrorKind.dshStartFailed,
     appL10n.remoteErrSharedInstance,
@@ -548,3 +734,74 @@ fi''');
     return p;
   }
 }
+
+/// POSIX sh body appended to [RemoteDshBootstrap.foreignProbeScript] output.
+const _foreignProbeScript = r'''
+printf 'DSHAPP home %s\n' "$HOME"
+MY=$(cat "$D/web.pid" 2>/dev/null)
+_start_epoch() {
+  if [ -r "/proc/$1/stat" ] && [ -r /proc/uptime ]; then
+    S=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    S=${S##*) }
+    set -- $S
+    [ "$#" -ge 20 ] || return 1
+    shift 19
+    J=$1
+    U=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) || return 1
+    H=$(getconf CLK_TCK 2>/dev/null)
+    [ -n "$H" ] || H=100
+    printf '%s\n' $(( $(date +%s) - ${U%.*} + J / H ))
+  else
+    L=$(ps -p "$1" -o lstart= 2>/dev/null | tr -s ' ' | sed 's/^ *//')
+    [ -n "$L" ] || return 1
+    date -j -f '%a %b %d %T %Y' "$L" +%s 2>/dev/null || date -d "$L" +%s 2>/dev/null
+  fi
+}
+_log_mtime() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
+}
+MATCH=$(ps -A -o pid= -o args= 2>/dev/null | while read -r P A; do
+  [ -n "$P" ] || continue
+  [ "$P" = "$MY" ] && continue
+  case " $A " in
+    *dsh*" web"*) ;;
+    *) continue;;
+  esac
+  case " $A " in
+    *" --port="*) PORT=${A#*--port=}; PORT=${PORT%% *};;
+    *" --port "*) PORT=${A#* --port }; PORT=${PORT%% *};;
+    *) PORT=0 ;;
+  esac
+  case "$PORT" in ''|*[!0-9]*) continue;; esac
+  START=$(_start_epoch "$P") || continue
+  case "$START" in ''|*[!0-9]*) continue;; esac
+  CUT=$((START - 120))
+  LOGS=$(ls -t "$HOME"/.dsh/logs/dsh-web.log "$HOME"/.dsh/logs/dsh-web-*.log 2>/dev/null)
+  for L in $LOGS; do
+    M=$(_log_mtime "$L") || continue
+    case "$M" in ''|*[!0-9]*) continue;; esac
+    [ "$M" -ge "$CUT" ] || continue
+    if [ "$PORT" -gt 0 ]; then
+      U=$(grep -Eo "http://127\.0\.0\.1:$PORT/\?token=[^ ]*" "$L" 2>/dev/null | tail -n 1)
+    else
+      U=$(grep -Eo 'http://127\.0\.0\.1:[0-9]+/\?token=[^ ]*' "$L" 2>/dev/null | tail -n 1)
+      if [ -n "$U" ]; then
+        PORT=${U#http://127.0.0.1:}
+        PORT=${PORT%%/*}
+      fi
+    fi
+    [ -n "$U" ] || continue
+    T=${U#*token=}
+    T=${T%%&*}
+    printf 'DSHAPP found port=%s pid=%s\n' "$PORT" "$P"
+    printf 'DSHAPP token %s\n' "$T"
+    exit 0
+  done
+done)
+if [ -n "$MATCH" ]; then
+  printf '%s\n' "$MATCH"
+  exit 0
+fi
+printf 'DSHAPP none\n'
+exit 0
+''';

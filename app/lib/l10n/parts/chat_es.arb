@@ -17,6 +17,8 @@
   "chatSending": "Enviando",
   "chatSendNow": "Enviar ahora",
   "chatSwitchToSteer": "Redirigir en su lugar",
+  "chatSteerSend": "Enviar como interrupción",
+  "chatStopAndSend": "Detener y enviar",
   "chatWithdraw": "Retirar",
   "chatContinuedInNewChat": "Continuado en un nuevo chat",
   "chatReadOriginalImageFailed": "No se pudo leer la imagen original. Inténtalo de nuevo.",

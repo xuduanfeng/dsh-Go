@@ -75,6 +75,7 @@
   "remoteErrDshTunnel": "トンネル経由で DSH に接続できませんでした",
   "remoteErrDshSignInExpired": "リモート DSH のログインが期限切れです",
   "remoteErrDshStopped": "リモート DSH が停止しました",
+  "remoteErrDshNotRunning": "コンピューターで dsh が実行されていません。先にコンピューターで起動してください（既定のポート {port}）。その後、もう一度接続してください",
   "remoteErrSshDisconnected": "SSH 接続が切れました",
   "remoteErrSshUnresponsive": "SSH 接続から応答がありません",
   "remoteRetryCount": "{count}回再試行済み",

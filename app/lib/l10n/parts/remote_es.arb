@@ -75,6 +75,7 @@
   "remoteErrDshTunnel": "No se pudo conectar a DSH mediante el túnel",
   "remoteErrDshSignInExpired": "La sesión del DSH remoto ha caducado",
   "remoteErrDshStopped": "El DSH remoto dejó de ejecutarse",
+  "remoteErrDshNotRunning": "dsh no está en ejecución en el ordenador: inícialo allí primero (puerto predeterminado {port}) y vuelve a conectar",
   "remoteErrSshDisconnected": "Conexión SSH desconectada",
   "remoteErrSshUnresponsive": "La conexión SSH no responde",
   "remoteRetryCount": "{count, plural, one{Reintentado 1 vez} other{Reintentado {count} veces}}",
