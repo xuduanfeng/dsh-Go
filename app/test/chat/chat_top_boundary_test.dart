@@ -192,6 +192,8 @@ void main() {
         loading: false,
         running: true,
         items: items,
+        // A local send bumps localSendSerial; only that pins the list now.
+        localSendSerial: 1,
         pending: [PendingPrompt(requestId: 'claimed', text: '!pwd', time: DateTime.utc(2026))],
       ),
     );
