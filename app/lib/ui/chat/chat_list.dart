@@ -267,6 +267,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
 
   double? _lastViewport;
   int _lastPendingCount = 0;
+  int _lastSendSerial = 0;
 
   /// The turn is running (queued bubbles can still be moved into it).
   bool _running = false;
@@ -499,15 +500,22 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       _markFresh(previousKeys, hadPending: hadPending, loading: s.loading);
     }
 
+    final sentNow = s.localSendSerial > _lastSendSerial;
+    _lastSendSerial = s.localSendSerial;
     if (s.pending.length > _lastPendingCount) {
-      // 自己刚发了消息:无论之前翻到哪,都回到底部。
-      _pinned = true;
-      _goingUp = false;
-      _followNow = true;
-      _afterFrame(() {
-        _hasNew.value = false;
-        _newCount.value = 0;
-      });
+      if (sentNow) {
+        // 本机刚发了消息:无论之前翻到哪,都回到底部。
+        _pinned = true;
+        _goingUp = false;
+        _followNow = true;
+        _afterFrame(() {
+          _hasNew.value = false;
+          _newCount.value = 0;
+        });
+      } else if (!_pinned && !_atBottom()) {
+        // 重放/他端/插件注入:用户在上滑阅读,不动位置,亮"有新消息"提示。
+        _hasNew.value = true;
+      }
     }
     _lastPendingCount = s.pending.length;
 

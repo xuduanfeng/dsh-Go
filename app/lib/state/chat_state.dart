@@ -309,6 +309,7 @@ class ChatState {
     this.connection,
     this.model,
     this.pending = const [],
+    this.localSendSerial = 0,
     this.autoApprove = false,
     this.autoAnswered = const {},
     this.commands = const [],
@@ -321,6 +322,11 @@ class ChatState {
 
   final List<ChatItem> items;
   final bool running;
+
+  /// Cumulative count of prompts this device successfully enqueued. The chat
+  /// list force-follows to the bottom only when this advances: a replayed or
+  /// foreign inbox item must not yank a reader back down.
+  final int localSendSerial;
 
   /// The live stream ended with an error; what is shown stays until the next
   /// snapshot.
@@ -429,6 +435,7 @@ class ChatState {
     bool clearNotice = false,
     ModelSelection? model,
     List<PendingPrompt>? pending,
+    int? localSendSerial,
     bool? autoApprove,
     Set<String>? autoAnswered,
     List<CommandNotice>? commands,
@@ -456,6 +463,7 @@ class ChatState {
     connection: connection,
     model: model ?? this.model,
     pending: pending ?? this.pending,
+    localSendSerial: localSendSerial ?? this.localSendSerial,
     autoApprove: autoApprove ?? this.autoApprove,
     autoAnswered: autoAnswered ?? this.autoAnswered,
     commands: commands ?? this.commands,
@@ -523,6 +531,23 @@ class ChatController extends Notifier<ChatState> {
   int? _conversationContinuation;
   Object? _historyRead;
   List<PendingPrompt> _pending = const [];
+
+  /// 本机已经收到过服务器回显的 requestId:重连重放/他端消息再进 inbox 时,
+  /// [_placePending] 不再把它们计入新的 pending,避免把上滑阅读的用户拽回底部。
+  final Set<String> _echoedRequestIds = <String>{};
+
+  /// 本机 send() 成功入队的累计次数:聊天页据此判断「本机刚发了消息」。
+  int _localSendSerial = 0;
+
+  int get localSendSerial => _localSendSerial;
+
+  /// 把 [requestId] 记入回显集合;集合有界(至多 256 条),超了移除最早加入的。
+  void _noteEchoed(String requestId) {
+    if (_echoedRequestIds.length >= 256) {
+      _echoedRequestIds.remove(_echoedRequestIds.first);
+    }
+    _echoedRequestIds.add(requestId);
+  }
 
   /// When this device first saw each inbox item it did not send: a waiting
   /// prompt keeps one time across publishes (and so stays equal).
@@ -802,6 +827,7 @@ class ChatController extends Notifier<ChatState> {
     model: _model,
     defaultModelSaveFailed: _defaultModelSaveFailed,
     pending: _placePending(),
+    localSendSerial: _localSendSerial,
     autoApprove: _autoApprove,
     autoAnswered: _autoAnswered,
     clockSkew: _skew ?? Duration.zero,
@@ -1349,6 +1375,7 @@ class ChatController extends Notifier<ChatState> {
       connection: _transcript.connectionState,
       model: _model,
       pending: pending,
+      localSendSerial: _localSendSerial,
       autoApprove: _autoApprove,
       autoAnswered: _autoAnswered,
       commands: _commandList(),
@@ -1396,7 +1423,8 @@ class ChatController extends Notifier<ChatState> {
         else
           p,
       for (final q in inbox)
-        if (!ours.contains(q.requestId))
+        if (!ours.contains(q.requestId) &&
+            !(q.requestId != null && _echoedRequestIds.contains(q.requestId!)))
           PendingPrompt(
             requestId: q.requestId ?? q.id,
             text: q.text,
@@ -1413,7 +1441,8 @@ class ChatController extends Notifier<ChatState> {
             },
           ),
     ];
-    return List.unmodifiable(placed.where((p) => !p.isEngineNote));
+    return List.unmodifiable(
+        placed.where((p) => !p.isEngineNote && !p.sourceKind.startsWith('plugin:')));
   }
 
   /// What waits in the inbox, in the order the agent takes it: every
@@ -1433,7 +1462,14 @@ class ChatController extends Notifier<ChatState> {
     };
     if (echoed.isEmpty) return;
     final rest = _pending.where((p) => !echoed.contains(p.requestId)).toList();
-    if (rest.length != _pending.length) _pending = List.unmodifiable(rest);
+    if (rest.length != _pending.length) {
+      // 这里移除的都是因服务器回显而离队的:记下 requestId,
+      // 之后重放再把它放进 inbox 时 [_placePending] 不再计入。
+      for (final p in _pending.where((p) => echoed.contains(p.requestId))) {
+        _noteEchoed(p.requestId);
+      }
+      _pending = List.unmodifiable(rest);
+    }
   }
 
   /// Sends [text] with [attachments]; resolves to `false` when it could not be
@@ -1492,11 +1528,14 @@ class ChatController extends Notifier<ChatState> {
         attachments: List.unmodifiable(attachments),
       ),
     ]);
+    // 本地 prompt 真正入队了:聊天页据此判断「本机刚发消息」,回到底部。
+    _localSendSerial++;
     _delivering.add(requestId);
     // A retried request can already be in the log; the Host will not echo it twice.
     if (retrying) _dropEchoed(_transcript.events);
     state = state.copyWith(
       pending: _placePending(),
+      localSendSerial: _localSendSerial,
       // A lost stream keeps saying so.
       clearError: !state.streamLost,
       clearNotice: true,
@@ -2406,6 +2445,7 @@ class ChatController extends Notifier<ChatState> {
         connection: state.connection,
         model: previous,
         pending: state.pending,
+        localSendSerial: state.localSendSerial,
         autoApprove: state.autoApprove,
         autoAnswered: state.autoAnswered,
         commands: state.commands,
