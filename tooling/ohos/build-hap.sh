@@ -8,7 +8,7 @@
 #
 # The OHOS plugin overrides apply only for this run: pubspec_overrides.yaml and
 # the lock file it changes are put back on exit, so the Android graph stays as it
-# was. The host needs oh-flutter's AOT tools, published for macOS arm64 only so far
+# was. The host needs oh-flutter's AOT tools, published for macOS arm64 and, since 3.50.0+ohos-1.4.3, Linux x64
 # (see app/ohos/README.md), plus hvigor and ohpm from HarmonyOS Command Line Tools.
 #
 # The Node-side native libraries come from runtime/ohos/native/build-hap-libs.py and are placed only for this run.

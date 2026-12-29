@@ -31,11 +31,11 @@ concurrency:
 
 jobs:
   compile:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
-      FLUTTER_OHOS_TAG: 3.47.9-ohos-1.0.0
-      FLUTTER_OHOS_COMMIT: e5f752df3e25ec897da3c98a74bcced7c21b0bd3
+      FLUTTER_OHOS_TAG: 3.50.0+ohos-1.4.3
+      FLUTTER_OHOS_COMMIT: bb9d925b9ef471de9a13e266bf6567a390a98d1f
     steps:
       - name: Validate the requested source commit
         if: inputs.source_sha != ''
