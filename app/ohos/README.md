@@ -25,12 +25,12 @@ DSH_NODE_HEADERS=/path/to/node-v24.22.1/src \
 
 ## 测试包
 
-Linux 上就能从源码打到装上手机，只有 Dart 产物要借 macOS runner：
+Linux 上就能从源码打到装上手机：自 oh-flutter 3.50.0+ohos-1.4.3 起 Linux x64 可全本地出 Dart AOT（可复现步骤见 `docs/design/harmonyos/local-aot-linux-x64.md`），CI 的 macOS runner 仅作兜底：
 
-1. 推到 `ohos/**`（或 `claude/harmonyos-ohos`），`.github/workflows/ohos-compile.yml` 编出 `ohos-aot-<sha>`（`arm64-v8a/`、`flutter_assets/`）。
+1. 本地 Linux x64 按 `docs/design/harmonyos/local-aot-linux-x64.md` 直接 `flutter assemble … ohos_aot_bundle_release_ohos-arm64` 出 AOT；或（可选）推到 `ohos/**`（或 `claude/harmonyos-ohos`）由 `.github/workflows/ohos-compile.yml` 编出 `ohos-aot-<sha>`（`arm64-v8a/`、`flutter_assets/`）。
 2. 本机准备原生库（`runtime/ohos/native/build-hap-libs.py`，见 `runtime/ohos/node/BUILD.md`）和运行时（`runtime/ohos/package/compose-runtime.py`，输出 `dsh-runtime-rawfile.zip`）。
 3. `check-arkts.sh --full --hms-stubs --aot … --native … --runtime … --node-headers …` 打出未签名 HAP，并用 `audit-hap.py` 逐项核对。
-4. `tooling/ohos/device.sh install <hap>` 用仓库外的签名材料（默认 `~/keys/dsh-ohos`，AGC 调试证书和 profile）签名并装到连着的手机；`device.sh log` 取日志。第一次在新手机上装见 `docs/design/harmonyos/first-device.md`。
+4. `tooling/ohos/device.sh install <hap>` 用仓库外的签名材料（默认 `~/keys/dsh-ohos`，AGC 调试证书和 profile；上游通用路径，本机 fork 的 store 权限+debug 证书签名口径见 `docs/design/harmonyos/local-aot-linux-x64.md` §8）签名并装到连着的手机；`device.sh log` 取日志。第一次在新手机上装见 `docs/design/harmonyos/first-device.md`。
 
 伙伴包不在仓库里。要让测试包带上它，用 `tooling/ohos/bundle-companion-pack.py --aot <ohos-aot-sha> --pack <zip> --out <dir>` 把它加进 Dart 产物，再把 `--out` 交给第 3 步的 `--aot`（见 `docs/design/companion.md`）。
 
@@ -42,8 +42,8 @@ Linux 上就能从源码打到装上手机，只有 Dart 产物要借 macOS runn
 
 | 步骤 | Linux | macOS arm64 |
 |---|---|---|
-| `flutter create` / `pub get` / `analyze` / `test` | 可以（要先去掉 pub 缓存里 `fluttertpc_dart_native` 对 `Abi.ohos*` 的引用：官方 Dart 没有这些成员，定制 Dart 没发 Linux 版） | 可以 |
-| `flutter build hap` | 不行：3.47 配套的 `gen_snapshot`、`frontend_server` 只发布了 macOS 版，OBS 上的 Linux 版还是 Dart 3.12.2，快照格式对不上 | 可以 |
+| `flutter create` / `pub get` / `analyze` / `test` | 可以（要先去掉 pub 缓存里 `fluttertpc_dart_native` 对 `Abi.ohos*` 的引用：官方 Dart 没有这些成员，3.47 定制 Dart 没发 Linux 版，3.50 起已发） | 可以 |
+| `flutter build hap` / AOT | 3.47 线不行：配套 `gen_snapshot`、`frontend_server` 只发布 macOS 版；**3.50.0+ohos-1.4.3 起 Linux x64 可以**：走 `flutter assemble … ohos_aot_bundle_release_ohos-arm64` + check-arkts（`flutter build hap` 会触发 AGC 自动签名登录，仍不走） | 可以 |
 | `hdc install`、真机调试 | 可以 | 可以 |
 
 `hvigor`、`ohpm` 来自 HarmonyOS Command Line Tools（要登录华为账号下载），版本跟 DevEco 26.0.0。OpenHarmony 公开 SDK 只够编原生库，打不了能装到华为手机的 HAP。
